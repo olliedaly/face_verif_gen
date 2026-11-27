@@ -5,8 +5,12 @@ unsure rule and with cohort normalisation; and the cluster metrics. Thresholds a
 and applied to the evaluated split, as a deployed system sets its threshold before it meets the
 people it will see. Each split's own TAR at FAR is reported too.
 
+The model's embeddings of every photo used are saved to embeddings_<split>.pt, and every number is
+computed from them, so scoring that file again rebuilds the results exactly, without the model.
+
   uv run python -m face_verif_gen.evaluate eval.weights=outputs/<date>/<time>/checkpoint.pt
   uv run python -m face_verif_gen.evaluate eval.weights=... eval.split=test   (once, at the end)
+  uv run python -m face_verif_gen.evaluate eval.embeddings=<out_dir>/embeddings_val.pt
 """
 
 import json
@@ -19,7 +23,7 @@ import torch
 from omegaconf import DictConfig
 
 from face_verif_gen import metrics
-from face_verif_gen.cluster import top_impostor_photos, ui_share, ui_tightness
+from face_verif_gen.cluster import top_impostor_photos, top_pairs, ui_share, ui_tightness
 from face_verif_gen.data import FaceDataset
 from face_verif_gen.fixes import (
     COHORT_RANGE,
@@ -41,6 +45,17 @@ from face_verif_gen.verify import (
 )
 
 FIXES = ("as is", "unsure rule", "cohort normalisation")
+# The eval settings that decide which photos are embedded, and how. Scoring saved embeddings with
+# any of these changed would apply them to photos chosen under the old ones.
+EMBEDDING_SETTINGS = (
+    "split",
+    "per_identity",
+    "face_seed",
+    "ruined_per_identity",
+    "ruined_seed",
+    "cohort_per_identity",
+    "cohort_seed",
+)
 
 
 def load_model(cfg: DictConfig) -> IResNet:
@@ -57,37 +72,66 @@ def dataset(cfg: DictConfig, split: str) -> FaceDataset:
     return FaceDataset(d.manifest, d.root, d.split_file, split, array=d.array)
 
 
-def evaluate(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> dict:
-    """Every number in the results table, for cfg.eval.split. The model must be in eval mode."""
+def embed_photos(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> dict:
+    """The model's embedding of every photo the evaluation uses, on the CPU.
+
+    The results depend on the model only through these, so score rebuilds them all from this:
+      "train ruined": ruined training photos, for the unsure direction;
+      "cohort": the cohort's training photos;
+      "val", and cfg.eval.split if it isn't val: "emb", "labels" and "paths" of the photos scored;
+        the evaluated split also has "ruined", the same photos ruined, for UI tightness;
+      "settings": the values of EMBEDDING_SETTINGS used.
+    The model must be in eval mode.
+    """
     ev = cfg.eval
-    fars = list(ev.far_targets)
-    strictest = min(fars)
     embed_ = partial(
         embed, model, device=device, batch_size=ev.batch_size, num_workers=ev.num_workers
     )
-
     # Both fixes are built from training photos only.
     train = dataset(cfg, "train")
-    ruined = embed_(
-        train,
-        pick_faces(train.labels, ev.ruined_per_identity, ev.ruined_seed),
-        degrade=ruiner(device),
-    )
-    direction = unsure_direction(ruined)
-    cohort = embed_(train, pick_faces(train.labels, ev.cohort_per_identity, ev.cohort_seed))
-
-    splits = {}
+    ruined = pick_faces(train.labels, ev.ruined_per_identity, ev.ruined_seed)
+    cohort = pick_faces(train.labels, ev.cohort_per_identity, ev.cohort_seed)
+    saved = {
+        "settings": {key: ev[key] for key in EMBEDDING_SETTINGS},
+        "train ruined": embed_(train, ruined, degrade=ruiner(device)).cpu(),
+        "cohort": embed_(train, cohort).cpu(),
+    }
     for name in dict.fromkeys(["val", ev.split]):  # val once when evaluating val
         ds = dataset(cfg, name)
         faces = pick_faces(ds.labels, ev.per_identity, ev.face_seed)
-        emb = embed_(ds, faces)
+        saved[name] = {
+            "emb": embed_(ds, faces).cpu(),
+            "labels": torch.as_tensor(ds.labels[faces]),
+            "paths": ds.paths[faces].tolist(),
+        }
+        if name == ev.split:
+            saved[name]["ruined"] = embed_(ds, faces, degrade=ruiner(device)).cpu()
+    return saved
+
+
+def score(saved: dict, cfg: DictConfig, device: torch.device) -> dict:
+    """Every number in the results table for cfg.eval.split, from embed_photos's output."""
+    ev = cfg.eval
+    changed = [key for key in EMBEDDING_SETTINGS if saved["settings"][key] != ev[key]]
+    if changed:
+        raise SystemExit(
+            f"Can't score these embeddings: {', '.join(changed)} differ from the settings they "
+            "were made with. Embed again."
+        )
+    fars = list(ev.far_targets)
+    strictest = min(fars)
+    direction = unsure_direction(saved["train ruined"].to(device))
+    cohort = saved["cohort"].to(device)
+
+    splits = {}
+    for name in dict.fromkeys(["val", ev.split]):
+        emb = saved[name]["emb"].to(device)
         mean, sd = cohort_stats(emb, cohort, ev.cohort_k)
         splits[name] = {
-            "ds": ds,
-            "faces": faces,
             "emb": emb,
             "near": emb @ direction,
-            "labels": torch.as_tensor(ds.labels[faces], device=device),
+            "labels": saved[name]["labels"].to(device),
+            "paths": np.array(saved[name]["paths"]),
             "mean": mean,
             "sd": sd,
         }
@@ -101,9 +145,9 @@ def evaluate(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> d
         return cohort_normalisation(s["mean"], s["sd"]), COHORT_RANGE
 
     def histograms(fix: str, split: str, weights=None):
-        score, (lo, hi) = scorer(fix, splits[split])
+        pair_score, (lo, hi) = scorer(fix, splits[split])
         s = splits[split]
-        return pair_histograms(s["emb"], s["labels"], score, weights, lo, hi)
+        return pair_histograms(s["emb"], s["labels"], pair_score, weights, lo, hi)
 
     def edges(fix: str) -> np.ndarray:
         return bin_edges(*scorer(fix, splits["val"])[1])
@@ -112,7 +156,7 @@ def evaluate(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> d
     results = {
         "split": ev.split,
         "FAR targets": fars,
-        "photos": len(ev_split["faces"]),
+        "photos": len(ev_split["emb"]),
         "people": int(ev_split["labels"].max()) + 1,
         "unsure cutoff": cutoff,
     }
@@ -122,10 +166,15 @@ def evaluate(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> d
         results.setdefault("genuine pairs", int(on_split[0].sum()))
         results.setdefault("impostor pairs", int(on_split[1].sum()))
         e = edges(fix)
+        if fix == "as is":
+            genuine = on_split[0]
+            middle = np.searchsorted(np.cumsum(genuine), genuine.sum() / 2)
+            results["median genuine cosine"] = float(e[middle])  # to the bin, 1e-4
         for far in fars:
             _, thresholds[fix, far] = metrics.tar_at_far(e, e, far, *on_val)
             tar, achieved = metrics.rates_at_threshold(e, e, thresholds[fix, far], *on_split)
             own_tar, _ = metrics.tar_at_far(e, e, far, *on_split)
+            results[f"{fix}: threshold at FAR {far:g}"] = float(thresholds[fix, far])
             results[f"{fix}: TAR at FAR {far:g}, val threshold"] = tar
             results[f"{fix}: FAR at FAR {far:g}, val threshold"] = achieved
             results[f"{fix}: TAR at FAR {far:g}"] = own_tar
@@ -154,17 +203,20 @@ def evaluate(model: torch.nn.Module, cfg: DictConfig, device: torch.device) -> d
         results[f"{name}, 95% interval"] = [float(lo), float(hi)]
 
     # Cluster metrics. Emergence is tracked during training instead.
-    ruined_split = embed_(ev_split["ds"], ev_split["faces"], degrade=ruiner(device))
+    ruined_split = saved[ev.split]["ruined"].to(device)
     results["UI tightness"] = ui_tightness(ev_split["emb"], ruined_split, ev_split["labels"])
-    results["UI share"] = ui_share(
+    top_pair_inputs = (
         ev_split["emb"],
         ev_split["labels"],
         thresholds["as is", strictest],
         ev_split["near"] >= cutoff,
     )
+    results["UI share"] = ui_share(*top_pair_inputs)
+    for key, value in top_pairs(*top_pair_inputs).items():
+        results[f"top impostor pairs: {key}"] = value
     val = splits["val"]
-    top = top_impostor_photos(val["emb"], val["labels"], ev.culprit_pairs).cpu().numpy()
-    culprits = sorted(val["ds"].paths[val["faces"][top]].tolist())
+    culprit = top_impostor_photos(val["emb"], val["labels"], ev.culprit_pairs).cpu().numpy()
+    culprits = sorted(val["paths"][culprit].tolist())
     results["culprit photos"] = culprits
     if ev.culprit_reference:
         reference = set(Path(ev.culprit_reference).read_text().split())
@@ -194,8 +246,25 @@ def table(results: dict) -> str:
         "",
         f"UI tightness {results['UI tightness']:+.3f}, UI share {results['UI share']:.1%}",
     ]
+    strictest = fars[-1]
+    top = {
+        key.removeprefix("top impostor pairs: "): value
+        for key, value in results.items()
+        if key.startswith("top impostor pairs: ")
+    }
+    if top["pairs"]:
+        lo, hi = top["cosines"]
+        threshold = results[f"as is: threshold at FAR {strictest}"]
+        lines.append(
+            f"top impostor pairs, at or above the FAR {strictest} threshold of {threshold:.3f}: "
+            f"{top['pairs']:,} pairs among {top['photos']:,} photos, "
+            f"{top['photos flagged unsure']:,} of them flagged unsure; both photos unsure in "
+            f"{top['share with both photos unsure']:.1%} of the pairs; "
+            f"cosines {lo:.3f} to {hi:.3f}"
+        )
+    lines.append(f"median genuine cosine {results['median genuine cosine']:.3f}")
     for fix in FIXES[1:]:
-        key = f"{fix}: lift at FAR {fars[-1]}"
+        key = f"{fix}: lift at FAR {strictest}"
         lo, hi = results[f"{key}, 95% interval"]
         lines.append(f"{key}: {results[key]:+.1%} [{lo:+.1%}, {hi:+.1%}]")
     if "culprit overlap" in results:
@@ -207,11 +276,17 @@ def table(results: dict) -> str:
 
 
 def run(cfg: DictConfig) -> dict:
+    """Embed with cfg.eval.weights and save the embeddings, or load cfg.eval.embeddings; then
+    score them and write the results."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = load_model(cfg).to(device).eval()
-    results = evaluate(model, cfg, device)
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if cfg.eval.embeddings:
+        saved = torch.load(cfg.eval.embeddings, weights_only=True)
+    else:
+        saved = embed_photos(load_model(cfg).to(device).eval(), cfg, device)
+        torch.save(saved, out / f"embeddings_{cfg.eval.split}.pt")
+    results = score(saved, cfg, device)
     (out / f"results_{cfg.eval.split}.json").write_text(json.dumps(results, indent=1))
     print(table(results))
     return results

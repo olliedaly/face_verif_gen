@@ -1,6 +1,7 @@
 far_targets: [0.001, 0.0001, 0.00001]
 split: val   # the people scored: val while developing, test once at the end
 weights: null   # a checkpoint.pt written by train.py, or adaface for AdaFace's released model
+embeddings: null   # an embeddings_<split>.pt evaluate.py saved: score it again, without the model
 adaface_checkpoint: checkpoints/adaface_ir18_casia.ckpt
 per_identity: 20   # photos scored per person, so the few with hundreds don't decide TAR
 face_seed: 0

@@ -14,6 +14,7 @@ from omegaconf import OmegaConf
 from PIL import Image
 
 from face_verif_gen import evaluate, train
+from face_verif_gen.model import IResNet
 from face_verif_gen.prepare_data import build_manifest
 
 CONFIGS = (Path(__file__).parents[1] / "configs").resolve()
@@ -164,7 +165,25 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
     for fix in evaluate.FIXES:
         for far in cfg.eval.far_targets:
             assert 0 <= results[f"{fix}: TAR at FAR {far:g}"] <= 1
-    assert "| as is |" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "| as is |" in out
+    assert "median genuine cosine" in out
+
+    # The saved embeddings rebuild every number without the model or the images.
+    again = cfg.copy()
+    again.eval.weights = None
+    again.eval.embeddings = str(run_dir / "embeddings_val.pt")
+    again.out_dir = str(tiny_casia / "scored again")
+    again.data.root = again.data.manifest = again.data.split_file = "gone"
+    assert evaluate.run(again) == results
+
+
+def test_embeddings_made_with_other_settings_are_refused(tiny_casia, cpu_only):
+    cfg = tiny_run(tiny_casia, tiny_casia / "run", "eval.cohort_k=2")
+    saved = evaluate.embed_photos(IResNet().eval(), cfg, torch.device("cpu"))
+    cfg.eval.face_seed = 1
+    with pytest.raises(SystemExit, match="face_seed differ"):
+        evaluate.score(saved, cfg, torch.device("cpu"))
 
 
 def same(a, b) -> bool:
