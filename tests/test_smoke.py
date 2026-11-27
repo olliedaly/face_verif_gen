@@ -14,7 +14,7 @@ from omegaconf import OmegaConf
 from PIL import Image
 
 from face_verif_gen import compare, evaluate, train
-from face_verif_gen.model import IResNet
+from face_verif_gen.model import DINOv2Face, IResNet
 from face_verif_gen.prepare_data import build_manifest
 
 CONFIGS = (Path(__file__).parents[1] / "configs").resolve()
@@ -216,6 +216,26 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
     assert next(line for line in markdown.splitlines() if "ArcFace, seed 0 |" in line).endswith(
         "| – |"
     )
+
+
+@pytest.mark.parametrize(
+    ("args", "seed"), [({"head": "softmax", "seed": 1}, 1), ({"head": "softmax"}, 0)]
+)
+def test_a_dinov2_checkpoint_from_i_use_arc_btw_loads(tiny_casia, cpu_only, args, seed):
+    """i_use_arc_btw's checkpoints hold "embedder", "head", "args" and "epoch". Those from before
+    M5 have no seed in args: it was always 0. Only loading and embedding are DINOv2's own: scoring
+    is the same for every model. (A random DINOv2 gives nearly the same embedding to every photo,
+    which scoring can't divide by.)"""
+    torch.manual_seed(0)
+    weights = tiny_casia / "checkpoint.pt"
+    embedder = DINOv2Face().state_dict()
+    torch.save({"embedder": embedder, "head": {}, "args": args, "epoch": 9}, weights)
+    cfg = tiny_run(tiny_casia, tiny_casia / "eval", f"eval.weights={weights}")
+    model = evaluate.load_model(cfg).eval()
+    assert isinstance(model, DINOv2Face) and same(model.state_dict(), embedder)
+    assert evaluate.trained_with(cfg) == {"model": "dinov2", "head": "softmax", "seed": seed}
+    saved = evaluate.embed_photos(model, cfg, torch.device("cpu"))
+    assert saved["val"]["emb"].shape[1] == DINOv2Face.embedding_dim
 
 
 def test_embeddings_made_with_other_settings_are_refused(tiny_casia, cpu_only):

@@ -40,7 +40,7 @@ from face_verif_gen.fixes import (
     unsure_direction,
     unsure_rule,
 )
-from face_verif_gen.model import IResNet, load_adaface
+from face_verif_gen.model import DINOv2Face, IResNet, load_adaface
 from face_verif_gen.verify import (
     bin_edges,
     cosine,
@@ -64,12 +64,18 @@ EMBEDDING_SETTINGS = (
 )
 
 
-def load_model(cfg: DictConfig) -> IResNet:
-    """The model cfg.eval.weights names: a train.py checkpoint, or adaface."""
+def load_model(cfg: DictConfig) -> torch.nn.Module:
+    """The model cfg.eval.weights names: a checkpoint or model.pt from train.py, a checkpoint
+    from i_use_arc_btw's train.py (DINOv2), or adaface."""
     if cfg.eval.weights == "adaface":
         return load_adaface(cfg.eval.adaface_checkpoint)
+    checkpoint = torch.load(cfg.eval.weights, map_location="cpu")
+    if "embedder" in checkpoint:  # i_use_arc_btw's
+        model = DINOv2Face()
+        model.load_state_dict(checkpoint["embedder"])
+        return model
     model = IResNet()
-    model.load_state_dict(torch.load(cfg.eval.weights, map_location="cpu")["model"])
+    model.load_state_dict(checkpoint["model"])
     return model
 
 
@@ -77,7 +83,11 @@ def trained_with(cfg: DictConfig) -> dict:
     """The backbone, head and seed of the run that made cfg.eval.weights; None where unknown."""
     if cfg.eval.weights == "adaface":
         return {"model": "iresnet18", "head": "adaface", "seed": None}
-    config = torch.load(cfg.eval.weights, map_location="cpu", mmap=True).get("config")
+    checkpoint = torch.load(cfg.eval.weights, map_location="cpu", mmap=True)
+    if "embedder" in checkpoint:  # i_use_arc_btw's, whose seed was always 0 before M5
+        args = checkpoint["args"]
+        return {"model": "dinov2", "head": args["head"], "seed": args.get("seed", 0)}
+    config = checkpoint.get("config")
     if config is None:  # a checkpoint not written by train.py, e.g. the M3 lab's
         return {"model": cfg.model.name, "head": None, "seed": None}
     return {
