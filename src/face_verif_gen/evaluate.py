@@ -67,6 +67,20 @@ def load_model(cfg: DictConfig) -> IResNet:
     return model
 
 
+def trained_with(cfg: DictConfig) -> dict:
+    """The backbone, head and seed of the run that made cfg.eval.weights; None where unknown."""
+    if cfg.eval.weights == "adaface":
+        return {"model": "iresnet18", "head": "adaface", "seed": None}
+    config = torch.load(cfg.eval.weights, map_location="cpu", mmap=True).get("config")
+    if config is None:  # a checkpoint not written by train.py, e.g. the M3 lab's
+        return {"model": cfg.model.name, "head": None, "seed": None}
+    return {
+        "model": config["model"]["name"],
+        "head": config["head"]["name"],
+        "seed": config["seed"],
+    }
+
+
 def dataset(cfg: DictConfig, split: str) -> FaceDataset:
     d = cfg.data
     return FaceDataset(d.manifest, d.root, d.split_file, split, array=d.array)
@@ -285,6 +299,7 @@ def run(cfg: DictConfig) -> dict:
         saved = torch.load(cfg.eval.embeddings, weights_only=True)
     else:
         saved = embed_photos(load_model(cfg).to(device).eval(), cfg, device)
+        saved["run"] = trained_with(cfg)  # which run made these, for compare.py
         torch.save(saved, out / f"embeddings_{cfg.eval.split}.pt")
     results = score(saved, cfg, device)
     (out / f"results_{cfg.eval.split}.json").write_text(json.dumps(results, indent=1))

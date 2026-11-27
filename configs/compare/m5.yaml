@@ -1,0 +1,6 @@
+# The M5 runs compare.py rebuilds and compares: training run folders, each holding
+# eval-<split>/embeddings_<split>.pt from evaluate.py. Add each run as it finishes.
+runs:
+  - outputs/2026-11-25/09-14-23-m4-arcface-seed0   # IResNet-18, ArcFace, seed 0 (M4)
+seeds_needed: 3   # per combination, before any difference can count
+rescore: true   # false reads each evaluation's results_<split>.json instead of rescoring

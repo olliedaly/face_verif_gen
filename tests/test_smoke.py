@@ -13,7 +13,7 @@ from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 from PIL import Image
 
-from face_verif_gen import evaluate, train
+from face_verif_gen import compare, evaluate, train
 from face_verif_gen.model import IResNet
 from face_verif_gen.prepare_data import build_manifest
 
@@ -176,6 +176,21 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
     again.out_dir = str(tiny_casia / "scored again")
     again.data.root = again.data.manifest = again.data.split_file = "gone"
     assert evaluate.run(again) == results
+
+    # compare.py rebuilds the same numbers from the saved file, for each run it is given.
+    saved = torch.load(run_dir / "embeddings_val.pt", weights_only=True)
+    assert saved["run"] == {"model": "iresnet18", "head": "arcface", "seed": 0}
+    for seed in (0, 1):
+        (tiny_casia / f"seed {seed}" / "eval-val").mkdir(parents=True)
+        saved["run"]["seed"] = seed
+        torch.save(saved, tiny_casia / f"seed {seed}" / "eval-val" / "embeddings_val.pt")
+    both = again.copy()
+    both.compare.runs = [str(tiny_casia / f"seed {seed}") for seed in (0, 1)]
+    both.out_dir = str(tiny_casia / "compared")
+    numbers = compare.run(both)
+    assert [run["seed"] for run in numbers["runs"]] == [0, 1]
+    assert all(run["results"] == results for run in numbers["runs"])
+    assert (tiny_casia / "compared" / "compare_val.md").exists()
 
 
 def test_embeddings_made_with_other_settings_are_refused(tiny_casia, cpu_only):

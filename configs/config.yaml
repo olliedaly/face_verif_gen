@@ -4,6 +4,7 @@ defaults:
   - head: arcface
   - train: default
   - eval: default
+  - compare: m5
   - _self_
 
 seed: 0
