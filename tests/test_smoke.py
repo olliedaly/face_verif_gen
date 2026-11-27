@@ -33,8 +33,17 @@ def test_every_config_composes(group, option):
     cfg = load_config([f"{group}={option}"])
     OmegaConf.to_container(cfg, resolve=True)  # raises if any ${...} reference is broken
     # A run launched as head=softmax must not train whatever softmax.yaml's name says instead.
-    if "name" in cfg[group]:
+    # (An experiment's settings go to the top level, so there is no cfg.experiment.)
+    if group in cfg and "name" in cfg[group]:
         assert cfg[group].name == option
+
+
+def test_an_m5_run_and_its_multirun_job_share_one_folder():
+    with initialize_config_dir(config_dir=str(CONFIGS), version_base="1.3"):
+        overrides = ["experiment=m5", "head=softmax", "seed=2"]
+        cfg = compose("config", overrides=overrides, return_hydra_config=True)
+    assert cfg.out_dir == "outputs/m5/iresnet18-softmax-seed2"
+    assert f"{cfg.hydra.sweep.dir}/{cfg.hydra.sweep.subdir}" == cfg.out_dir
 
 
 def test_dirty_tree_is_refused(monkeypatch):
