@@ -178,13 +178,17 @@ def epoch_scores(model, val: FaceDataset, faces, probe, device, cfg: DictConfig)
     return scores
 
 
-def log_checkpoint(wb, path: Path, epochs_done: int) -> None:
-    """The checkpoint as a version of the run's model Artifact, linked to the run that made it,
-    and through it to the config and the data. W&B copies the file at once, so the next epoch can
-    overwrite it while this one uploads."""
-    if wb.disabled:  # tests: no copy of a 200 MB file each epoch
+def log_model(wb, path: Path, epochs_done: int) -> None:
+    """The trained model's weights as the run's model Artifact, linked to the run that made it,
+    and through it to the config and the data.
+
+    Only the final weights are uploaded, 96 MB for IResNet-18. A full checkpoint is 229 MB, as it
+    also holds the head (19 MB) and the optimiser's momentum (115 MB), and only resuming needs
+    those, from the local file.
+    """
+    if wb.disabled:
         return
-    artifact = wandb.Artifact(f"checkpoint-{wb.id}", type="model", metadata={"epochs": epochs_done})
+    artifact = wandb.Artifact(f"model-{wb.id}", type="model", metadata={"epochs": epochs_done})
     artifact.add_file(str(path))
     wb.log_artifact(artifact, aliases=[f"epoch-{epochs_done}", "latest"])
 
@@ -197,7 +201,8 @@ def save_checkpoint(path: Path, run_state: dict) -> None:
 
 
 def run(cfg: DictConfig) -> None:
-    """Train, saving a checkpoint after every epoch and on Ctrl+C or kill.
+    """Train, saving a checkpoint after every epoch and on Ctrl+C or kill. When every epoch is
+    done, the model's weights alone go to model.pt, which evaluate.py takes, and to W&B.
 
     With resume=true, carry on from out_dir's checkpoint.pt, exactly where it stopped.
     """
@@ -334,10 +339,14 @@ def run(cfg: DictConfig) -> None:
             )
             epoch, batch = epoch + 1, 0
             save()
-            log_checkpoint(wb, checkpoint, epochs_done=epoch)
         if stop.requested:
             save()
             print(f"Stopped at epoch {epoch}, batch {batch}: resume with out_dir={out} resume=true")
+        else:
+            weights = out / "model.pt"
+            config = OmegaConf.to_container(cfg, resolve=True)
+            torch.save({"model": model.state_dict(), "config": config, "meta": meta}, weights)
+            log_model(wb, weights, epochs_done=epoch)
     wb.finish()
 
 

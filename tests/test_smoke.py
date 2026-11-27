@@ -240,6 +240,7 @@ def test_stopped_and_resumed_run_matches_one_run(tiny_casia, cpu_only, monkeypat
     train.run(tiny_run(tiny_casia, stopped, epochs))
     saved = torch.load(stopped / "checkpoint.pt")
     assert (saved["epoch"], saved["batch"]) == (1, 1)
+    assert not (stopped / "model.pt").exists()  # written only when every epoch is done
     monkeypatch.setattr(train, "train_step", real_step)
     train.run(tiny_run(tiny_casia, stopped, epochs, "resume=true"))
 
@@ -247,6 +248,11 @@ def test_stopped_and_resumed_run_matches_one_run(tiny_casia, cpu_only, monkeypat
     resumed = torch.load(stopped / "checkpoint.pt")
     for key in ("model", "head", "optimiser", "scheduler", "random", "epoch", "batch"):
         assert same(one_run[key], resumed[key]), key
+    # The resumed run, having finished, wrote the same final weights as the one run.
+    weights = [
+        torch.load(d / "model.pt", weights_only=True) for d in (stopped, tiny_casia / "straight")
+    ]
+    assert same(weights[0]["model"], weights[1]["model"])
 
 
 def test_resume_with_other_settings_is_refused(tiny_casia, cpu_only):
@@ -288,7 +294,7 @@ class FakeRun:
         pass
 
 
-def test_each_epoch_is_scored_and_its_checkpoint_logged(tiny_casia, cpu_only, monkeypatch):
+def test_each_epoch_is_scored_and_the_final_model_logged(tiny_casia, cpu_only, monkeypatch):
     wb = FakeRun()
     monkeypatch.setattr(wandb, "init", lambda **kwargs: wb)
     monkeypatch.setattr(wandb, "Artifact", FakeArtifact)
@@ -304,9 +310,8 @@ def test_each_epoch_is_scored_and_its_checkpoint_logged(tiny_casia, cpu_only, mo
         for far in cfg.eval.far_targets:
             assert 0 <= data[f"val/TAR at FAR {far:g}"] <= 1
         assert data["speed/photos per second"] > 0
-    logged = [(a.type, a.files, a.metadata, aliases) for a, aliases in wb.artifacts]
-    checkpoint = [str(run_dir / "checkpoint.pt")]
-    assert logged == [
-        ("model", checkpoint, {"epochs": 1}, ["epoch-1", "latest"]),
-        ("model", checkpoint, {"epochs": 2}, ["epoch-2", "latest"]),
-    ]
+    # Only the final weights are uploaded, without the head and the optimiser's state.
+    logged = [(a.name, a.type, a.files, a.metadata, aliases) for a, aliases in wb.artifacts]
+    weights = str(run_dir / "model.pt")
+    assert logged == [("model-fake", "model", [weights], {"epochs": 2}, ["epoch-2", "latest"])]
+    assert torch.load(weights, weights_only=True).keys() == {"model", "config", "meta"}
