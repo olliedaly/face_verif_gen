@@ -26,9 +26,10 @@ The original DINOv2 checkpoints are gone, so I retrain all six DINOv2 runs with 
 code at commit `0b31e2d`, changed only to take the seed as an option.
 
 Swapping the backbone changes more than DINOv2. It also changes the pretraining, the architecture
-(ViT to CNN), the input size (224 to 112 pixels), the embedding size (384 to 512 numbers), the
-number of epochs and the optimiser. So any difference I find is between a standard face recipe
-and my DINOv2 fine-tune, not DINOv2 alone.
+(ViT to CNN), how pixels are scaled (ImageNet's mean and spread, or to [−1, 1]), the embedding
+size (384 to 512 numbers), the number of epochs and the optimiser. Both take the same 112 × 112
+aligned faces. So any difference I find is between a standard face recipe and my DINOv2
+fine-tune, not DINOv2 alone.
 
 ## Terms
 
@@ -111,7 +112,8 @@ and my DINOv2 fine-tune, not DINOv2 alone.
   - 256 photos a step for 10 epochs. The rate warms up over the first 10% of steps, then falls
     linearly to 0.
   - bf16.
-  - 224 × 224 input and a 384-number embedding.
+  - 112 × 112 input, as 8 × 8 patches of 14 pixels, scaled with ImageNet's mean and spread, and
+    a 384-number embedding.
 - **The same for all twelve runs:**
   - the data: CASIA-WebFace, 490,592 photos of 10,572 people;
   - the split by person: 9,072 training, 500 val and 1,000 test people (`splits/casia.csv`), so
