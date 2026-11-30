@@ -4,7 +4,10 @@ defaults:
   - head: arcface
   - train: default
   - eval: default
+  - compare: m5
   - _self_
+  # After _self_, so a milestone's settings (e.g. experiment=m5) override this file's.
+  - experiment: null
 
 seed: 0
 allow_dirty: false

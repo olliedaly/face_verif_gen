@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+import timm
 import torch
 import torch.nn as nn
 
@@ -112,3 +113,49 @@ def load_adaface(weights_path: str | Path) -> IResNet:
     model = IResNet()
     model.load_state_dict(weights)  # strict: any name left unmapped, or missing, raises
     return model
+
+
+# DINOv2 ViT-S/14 as timm names it, at the Hugging Face commit i_use_arc_btw's results used.
+DINOV2 = "vit_small_patch14_dinov2.lvd142m"
+DINOV2_HF = "timm/vit_small_patch14_dinov2.lvd142m@4610ca143709d58a633b6397a74412c2c3842454"
+# The statistics DINOv2 was pretrained with: each channel's mean and standard deviation over
+# ImageNet, in [0, 1].
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+def imagenet_scale(x: torch.Tensor) -> torch.Tensor:
+    """preprocess's [-1, 1] images rescaled as DINOv2 was pretrained: (pixel / 255 - mean) / std."""
+    mean = torch.tensor(IMAGENET_MEAN, device=x.device).view(1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_STD, device=x.device).view(1, 3, 1, 1)
+    return ((x + 1) / 2 - mean) / std
+
+
+class DINOv2Face(nn.Module):
+    """i_use_arc_btw's model: DINOv2 ViT-S/14 on 112 x 112 faces (8 x 8 patches of 14 pixels),
+    its class token, then a Linear and a BatchNorm: (B, 3, 112, 112) -> (B, 384), not normalised.
+
+    It takes preprocess's [-1, 1] images, as IResNet does, and rescales them itself. Its
+    state_dict is the "embedder" in i_use_arc_btw's checkpoints, key for key.
+    """
+
+    embedding_dim = 384
+
+    def __init__(self, pretrained: bool = False):
+        super().__init__()
+        # pretrained=False leaves the backbone random, for weights loaded from a checkpoint.
+        self.backbone = timm.create_model(
+            DINOV2,
+            pretrained=pretrained,
+            pretrained_cfg_overlay={"hf_hub_id": DINOV2_HF},
+            img_size=112,
+        )
+        width = self.backbone.embed_dim
+        self.neck = nn.Sequential(
+            nn.Linear(width, self.embedding_dim, bias=False),
+            nn.BatchNorm1d(self.embedding_dim),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        tokens = self.backbone.forward_features(imagenet_scale(x))  # after the final LayerNorm
+        return self.neck(tokens[:, 0])

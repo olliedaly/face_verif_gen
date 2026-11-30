@@ -13,7 +13,8 @@ from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 from PIL import Image
 
-from face_verif_gen import evaluate, train
+from face_verif_gen import compare, evaluate, train
+from face_verif_gen.model import DINOv2Face, IResNet
 from face_verif_gen.prepare_data import build_manifest
 
 CONFIGS = (Path(__file__).parents[1] / "configs").resolve()
@@ -32,8 +33,17 @@ def test_every_config_composes(group, option):
     cfg = load_config([f"{group}={option}"])
     OmegaConf.to_container(cfg, resolve=True)  # raises if any ${...} reference is broken
     # A run launched as head=softmax must not train whatever softmax.yaml's name says instead.
-    if "name" in cfg[group]:
+    # (An experiment's settings go to the top level, so there is no cfg.experiment.)
+    if group in cfg and "name" in cfg[group]:
         assert cfg[group].name == option
+
+
+def test_an_m5_run_and_its_multirun_job_share_one_folder():
+    with initialize_config_dir(config_dir=str(CONFIGS), version_base="1.3"):
+        overrides = ["experiment=m5", "head=softmax", "seed=2"]
+        cfg = compose("config", overrides=overrides, return_hydra_config=True)
+    assert cfg.out_dir == "outputs/m5/iresnet18-softmax-seed2"
+    assert f"{cfg.hydra.sweep.dir}/{cfg.hydra.sweep.subdir}" == cfg.out_dir
 
 
 def test_dirty_tree_is_refused(monkeypatch):
@@ -164,7 +174,77 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
     for fix in evaluate.FIXES:
         for far in cfg.eval.far_targets:
             assert 0 <= results[f"{fix}: TAR at FAR {far:g}"] <= 1
-    assert "| as is |" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "| as is |" in out
+    assert "median genuine cosine" in out
+
+    # The saved embeddings rebuild every number without the model or the images.
+    again = cfg.copy()
+    again.eval.weights = None
+    again.eval.embeddings = str(run_dir / "embeddings_val.pt")
+    again.out_dir = str(tiny_casia / "scored again")
+    again.data.root = again.data.manifest = again.data.split_file = "gone"
+    assert evaluate.run(again) == results
+
+    # compare.py rebuilds the same numbers from the saved file, for each run it is given.
+    saved = torch.load(run_dir / "embeddings_val.pt", weights_only=True)
+    assert saved["run"] == {"model": "iresnet18", "head": "arcface", "seed": 0}
+    for seed in (0, 1):
+        (tiny_casia / f"seed {seed}" / "eval-val").mkdir(parents=True)
+        saved["run"]["seed"] = seed
+        torch.save(saved, tiny_casia / f"seed {seed}" / "eval-val" / "embeddings_val.pt")
+    both = again.copy()
+    both.compare.runs = [str(tiny_casia / f"seed {seed}") for seed in (0, 1)]
+    both.compare.culprit_reference = None  # M5's own reference isn't in the tiny data
+    both.out_dir = str(tiny_casia / "compared")
+    numbers = compare.run(both)
+    assert [run["seed"] for run in numbers["runs"]] == [0, 1]
+    for run in numbers["runs"]:
+        label = {"model": "iresnet18", "head": "arcface", "seed": run["seed"]}
+        assert run["results"] == results | {"run": label}
+    assert (tiny_casia / "compared" / "compare_val.md").exists()
+
+    # With seed 0's results as the culprit reference, seed 0 gets no culprit overlap, and seed
+    # 1, the same embeddings, has every top impostor pair made of the reference's photos.
+    both.compare.culprit_reference = str(run_dir / "results_val.json")
+    numbers = compare.run(both)
+    seed0, seed1 = (run["results"] for run in numbers["runs"])
+    assert seed0["culprit overlap"] is None
+    assert seed1["culprit overlap"] == 1.0
+    assert seed1["culprit reference photos"] == len(results["culprit photos"])
+    markdown = (tiny_casia / "compared" / "compare_val.md").read_text()
+    assert "Culprit overlap: the share of a run's top" in markdown
+    assert next(line for line in markdown.splitlines() if "ArcFace, seed 0 |" in line).endswith(
+        "| – |"
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "seed"), [({"head": "softmax", "seed": 1}, 1), ({"head": "softmax"}, 0)]
+)
+def test_a_dinov2_checkpoint_from_i_use_arc_btw_loads(tiny_casia, cpu_only, args, seed):
+    """i_use_arc_btw's checkpoints hold "embedder", "head", "args" and "epoch". Those from before
+    M5 have no seed in args: it was always 0. Only loading and embedding are DINOv2's own: scoring
+    is the same for every model. (A random DINOv2 gives nearly the same embedding to every photo,
+    which scoring can't divide by.)"""
+    torch.manual_seed(0)
+    weights = tiny_casia / "checkpoint.pt"
+    embedder = DINOv2Face().state_dict()
+    torch.save({"embedder": embedder, "head": {}, "args": args, "epoch": 9}, weights)
+    cfg = tiny_run(tiny_casia, tiny_casia / "eval", f"eval.weights={weights}")
+    model = evaluate.load_model(cfg).eval()
+    assert isinstance(model, DINOv2Face) and same(model.state_dict(), embedder)
+    assert evaluate.trained_with(cfg) == {"model": "dinov2", "head": "softmax", "seed": seed}
+    saved = evaluate.embed_photos(model, cfg, torch.device("cpu"))
+    assert saved["val"]["emb"].shape[1] == DINOv2Face.embedding_dim
+
+
+def test_embeddings_made_with_other_settings_are_refused(tiny_casia, cpu_only):
+    cfg = tiny_run(tiny_casia, tiny_casia / "run", "eval.cohort_k=2")
+    saved = evaluate.embed_photos(IResNet().eval(), cfg, torch.device("cpu"))
+    cfg.eval.face_seed = 1
+    with pytest.raises(SystemExit, match="face_seed differ"):
+        evaluate.score(saved, cfg, torch.device("cpu"))
 
 
 def same(a, b) -> bool:
@@ -206,6 +286,7 @@ def test_stopped_and_resumed_run_matches_one_run(tiny_casia, cpu_only, monkeypat
     train.run(tiny_run(tiny_casia, stopped, epochs))
     saved = torch.load(stopped / "checkpoint.pt")
     assert (saved["epoch"], saved["batch"]) == (1, 1)
+    assert not (stopped / "model.pt").exists()  # written only when every epoch is done
     monkeypatch.setattr(train, "train_step", real_step)
     train.run(tiny_run(tiny_casia, stopped, epochs, "resume=true"))
 
@@ -213,6 +294,11 @@ def test_stopped_and_resumed_run_matches_one_run(tiny_casia, cpu_only, monkeypat
     resumed = torch.load(stopped / "checkpoint.pt")
     for key in ("model", "head", "optimiser", "scheduler", "random", "epoch", "batch"):
         assert same(one_run[key], resumed[key]), key
+    # The resumed run, having finished, wrote the same final weights as the one run.
+    weights = [
+        torch.load(d / "model.pt", weights_only=True) for d in (stopped, tiny_casia / "straight")
+    ]
+    assert same(weights[0]["model"], weights[1]["model"])
 
 
 def test_resume_with_other_settings_is_refused(tiny_casia, cpu_only):
@@ -254,7 +340,7 @@ class FakeRun:
         pass
 
 
-def test_each_epoch_is_scored_and_its_checkpoint_logged(tiny_casia, cpu_only, monkeypatch):
+def test_each_epoch_is_scored_and_the_final_model_logged(tiny_casia, cpu_only, monkeypatch):
     wb = FakeRun()
     monkeypatch.setattr(wandb, "init", lambda **kwargs: wb)
     monkeypatch.setattr(wandb, "Artifact", FakeArtifact)
@@ -270,9 +356,8 @@ def test_each_epoch_is_scored_and_its_checkpoint_logged(tiny_casia, cpu_only, mo
         for far in cfg.eval.far_targets:
             assert 0 <= data[f"val/TAR at FAR {far:g}"] <= 1
         assert data["speed/photos per second"] > 0
-    logged = [(a.type, a.files, a.metadata, aliases) for a, aliases in wb.artifacts]
-    checkpoint = [str(run_dir / "checkpoint.pt")]
-    assert logged == [
-        ("model", checkpoint, {"epochs": 1}, ["epoch-1", "latest"]),
-        ("model", checkpoint, {"epochs": 2}, ["epoch-2", "latest"]),
-    ]
+    # Only the final weights are uploaded, without the head and the optimiser's state.
+    logged = [(a.name, a.type, a.files, a.metadata, aliases) for a, aliases in wb.artifacts]
+    weights = str(run_dir / "model.pt")
+    assert logged == [("model-fake", "model", [weights], {"epochs": 2}, ["epoch-2", "latest"])]
+    assert torch.load(weights, weights_only=True).keys() == {"model", "config", "meta"}

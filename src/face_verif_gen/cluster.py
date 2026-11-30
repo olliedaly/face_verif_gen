@@ -4,9 +4,11 @@ UI tightness: mean cosine between ruined photos of different people, minus the s
   clean photos. Unlike a fixed cut-off, comparable across models.
 UI share: of the impostor pairs at or above the FAR 1e-5 threshold, the share that include a
   photo the unsure rule flags.
+Top impostor pairs: those same pairs, broken down: how many photos they involve, how many of
+  those the unsure rule flags, the share of pairs with both photos flagged, and their cosines.
 Fix lift: TAR gained at FAR 1e-5 by the unsure rule and by cohort normalisation (evaluate.py).
-Culprit overlap: how many of the photos in a model's top 450 val impostor pairs are among the
-  DINOv2 ArcFace run's.
+Culprit overlap: the share of a model's top 450 val impostor pairs that include one of a reference
+  run's culprit photos, the photos in its own top 450; a photo counts once for every pair it is in.
 Emergence: UI tightness after every epoch, on a fixed probe set (train.py).
 """
 
@@ -38,6 +40,23 @@ def ui_tightness(clean: torch.Tensor, ruined: torch.Tensor, labels: torch.Tensor
 
 
 @torch.inference_mode()
+def impostor_pairs_above(
+    emb: torch.Tensor, labels: torch.Tensor, threshold: float, chunk: int = 256
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Every impostor pair (i < j) with cosine >= threshold: i, j and the cosine, as 3 tensors."""
+    n = len(emb)
+    columns = torch.arange(n, device=emb.device)
+    found = []
+    for start in range(0, n, chunk):
+        rows = columns[start : start + chunk]
+        cosines = emb[rows] @ emb.T
+        accepted = cosines >= threshold
+        accepted &= (columns[None] > rows[:, None]) & (labels[rows, None] != labels[None])
+        r, c = accepted.nonzero(as_tuple=True)
+        found.append((rows[r], c, cosines[r, c]))
+    return tuple(torch.cat(parts) for parts in zip(*found, strict=True))
+
+
 def ui_share(
     emb: torch.Tensor, labels: torch.Tensor, threshold: float, unsure: torch.Tensor, chunk=256
 ) -> float:
@@ -45,23 +64,34 @@ def ui_share(
 
     0 when no impostor pair reaches the threshold.
     """
-    n = len(emb)
-    columns = torch.arange(n, device=emb.device)
-    above, with_unsure = 0, 0
-    for start in range(0, n, chunk):
-        rows = columns[start : start + chunk]
-        accepted = emb[rows] @ emb.T >= threshold
-        accepted &= (columns[None] > rows[:, None]) & (labels[rows, None] != labels[None])
-        above += int(accepted.sum())
-        with_unsure += int((accepted & (unsure[rows, None] | unsure[None])).sum())
-    return with_unsure / above if above else 0.0
+    i, j, _ = impostor_pairs_above(emb, labels, threshold, chunk)
+    return float((unsure[i] | unsure[j]).float().mean()) if len(i) else 0.0
+
+
+def top_pairs(
+    emb: torch.Tensor, labels: torch.Tensor, threshold: float, unsure: torch.Tensor, chunk=256
+) -> dict:
+    """The impostor pairs with cosine >= threshold, broken down. With none, their count is 0 and
+    every other entry None."""
+    i, j, cosines = impostor_pairs_above(emb, labels, threshold, chunk)
+    if not len(i):
+        keys = ("photos", "photos flagged unsure", "share with both photos unsure", "cosines")
+        return {"pairs": 0} | dict.fromkeys(keys)
+    photos = torch.cat([i, j]).unique()
+    return {
+        "pairs": len(i),
+        "photos": len(photos),
+        "photos flagged unsure": int(unsure[photos].sum()),
+        "share with both photos unsure": float((unsure[i] & unsure[j]).float().mean()),
+        "cosines": [float(cosines.min()), float(cosines.max())],
+    }
 
 
 @torch.inference_mode()
-def top_impostor_photos(
+def top_impostor_pairs(
     emb: torch.Tensor, labels: torch.Tensor, n_pairs: int, chunk: int = 256
-) -> torch.Tensor:
-    """The photos in the n_pairs highest-cosine impostor pairs, as sorted indices into emb."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The n_pairs highest-cosine impostor pairs, as two tensors of indices into emb."""
     n = len(emb)
     columns = torch.arange(n, device=emb.device)
     values, pairs = [], []
@@ -76,4 +106,10 @@ def top_impostor_photos(
         values.append(v[keep])
         pairs.append(torch.stack([rows[flat[keep] // n], flat[keep] % n], dim=1))
     top = torch.cat(values).topk(min(n_pairs, sum(len(v) for v in values))).indices
-    return torch.cat(pairs)[top].unique()
+    i, j = torch.cat(pairs)[top].T
+    return i, j
+
+
+def culprit_overlap(i: torch.Tensor, j: torch.Tensor, in_reference: torch.Tensor) -> float:
+    """The share of the pairs (i[k], j[k]) with a photo in the reference's culprit photos."""
+    return float((in_reference[i] | in_reference[j]).float().mean())

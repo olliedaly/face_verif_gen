@@ -1,0 +1,9 @@
+# @package _global_
+# M5's runs: one folder each, named after its backbone, head and seed. A multirun puts each job
+# there too, so its checkpoint, model.pt and Hydra's log share one folder. scripts/m5_iresnet.sh
+# launches the IResNet-18 runs.
+out_dir: outputs/m5/${model.name}-${head.name}-seed${seed}
+hydra:
+  sweep:
+    dir: outputs/m5
+    subdir: ${model.name}-${head.name}-seed${seed}
