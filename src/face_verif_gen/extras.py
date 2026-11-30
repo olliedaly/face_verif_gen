@@ -6,7 +6,8 @@ X2  The counts each operating point rests on: impostor and genuine pairs, false 
     rejects at val's thresholds, and how many distinct photos and people the false accepts come
     from. A point with fewer than MIN_ERRORS errors is flagged as too thin to trust.
 X3  The FAR val's thresholds reach on the split scored (test only: on val it is the target).
-X4  The five benchmarks, so the seed rule says which of them separate which combinations.
+X4  The five benchmarks, so the seed rule says which of them separate which combinations; and
+    each difference fold by fold, which covers the benchmark's own sampling of pairs.
 X5  1:N identification: one photo of each person enrolled, every other photo searched against
     them. Rank-1 accuracy is the share of searches whose closest enrolled photo is the right
     person; the CMC curve is the share with the right person among the k closest.
@@ -35,6 +36,7 @@ import matplotlib.pyplot as plt  # noqa: E402  after choosing the backend that n
 
 FAR_GRID = np.logspace(-7, 0, 141)  # the FARs each curve is stored and drawn at
 MIN_ERRORS = 30  # fewer errors than this and a rate rests on too few events
+T_10_FOLDS = 2.262  # the t distribution's 97.5th percentile at 9 degrees of freedom: 10 folds
 BENCHMARKS = {
     "lfw": "LFW",
     "cfp_fp": "CFP-FP",
@@ -132,8 +134,10 @@ def rows(cfg: DictConfig) -> list[tuple[str, str, str]]:
     return table
 
 
-def run_extras(folder: Path, cfg: DictConfig, device: torch.device) -> tuple[dict, dict, dict]:
-    """One run's label, its extras (keyed as rows), and its curves."""
+def run_extras(
+    folder: Path, cfg: DictConfig, device: torch.device
+) -> tuple[dict, dict, dict, dict]:
+    """One run's label, its extras (keyed as rows), its curves, and its benchmark folds."""
     split, ev = cfg.eval.split, cfg.eval
     saved = torch.load(folder / f"eval-{split}" / f"embeddings_{split}.pt", weights_only=True)
     results = json.loads((folder / f"eval-{split}" / f"results_{split}.json").read_text())
@@ -156,16 +160,60 @@ def run_extras(folder: Path, cfg: DictConfig, device: torch.device) -> tuple[dic
             extras[f"X3 FAR reached at FAR {far:g}"] = results[
                 f"as is: FAR at FAR {far:g}, val threshold"
             ]
-    benchmarks = folder / "benchmarks" / "benchmarks.json"
+    benchmarks, folds = folder / "benchmarks" / "benchmarks.json", {}
     if benchmarks.exists():
         scores = json.loads(benchmarks.read_text())
+        folds = {name: scores[name]["folds"] for name in BENCHMARKS}
         for name in BENCHMARKS:
             extras[f"X4 {name}"] = scores[name]["accuracy"]
         extras["X4 average"] = float(np.mean([scores[name]["accuracy"] for name in BENCHMARKS]))
     cmc = identification(emb, labels, ev.gallery_seed, ev.cmc_ranks)
     extras["X5 rank-1"], extras["X5 rank-10"] = float(cmc[0]), float(cmc[9])
     curves = {"tar": curve(genuine, impostor, edges).tolist(), "cmc": cmc.tolist()}
-    return saved["run"], extras, curves
+    return saved["run"], extras, curves, folds
+
+
+def paired_folds(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
+    """b minus a on one benchmark, each (seeds, 10 folds) of accuracies: the mean over folds of
+    the difference between the seed means, and its 95% t interval over the folds.
+
+    Every model scores the same pairs in each fold, so the folds pair up: which pairs a fold
+    holds moves both models together, and only the difference varies.
+    """
+    d = np.mean(b, axis=0) - np.mean(a, axis=0)
+    if len(d) != 10:
+        raise ValueError(f"T_10_FOLDS is for 10 folds, not {len(d)}")
+    half = T_10_FOLDS * d.std(ddof=1) / np.sqrt(len(d))
+    return float(d.mean()), float(d.mean() - half), float(d.mean() + half)
+
+
+def fold_table(runs: list[dict]) -> str:
+    """X4's differences fold by fold, for each pair of combinations differing in one thing."""
+    groups = compare.combinations(runs)
+    pairs = compare.differ_in_one(groups)
+    if not pairs or not all("folds" in run for run in runs):
+        return ""
+    lines = [
+        "## X4: benchmark differences, fold by fold",
+        "",
+        "Mean over the 10 folds of the difference between the combinations' seed means, in "
+        "points, with a 95% t interval over the folds. An interval clear of 0 separates them.",
+        "",
+        "| benchmark | "
+        + " | ".join(f"{compare.name(b)} minus {compare.name(a)}" for a, b in pairs)
+        + " |",
+        "|---" * (len(pairs) + 1) + "|",
+    ]
+    for key, label in BENCHMARKS.items():
+        cells = []
+        for a, b in pairs:
+            mean, low, high = paired_folds(
+                np.array([run["folds"][key] for run in groups[a]]),
+                np.array([run["folds"][key] for run in groups[b]]),
+            )
+            cells.append(f"{100 * mean:+.2f} [{100 * low:+.2f}, {100 * high:+.2f}]")
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 def thin(runs: list[dict], cfg: DictConfig) -> list[str]:
@@ -238,10 +286,15 @@ def run(cfg: DictConfig) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     runs, curves = [], {}
     for folder in map(Path, cfg.compare.runs):
-        label, extras, curves[str(folder)] = run_extras(folder, cfg, device)
+        label, extras, curves[str(folder)], folds = run_extras(folder, cfg, device)
         runs.append({**label, "folder": str(folder), "results": extras})
+        if folds:
+            runs[-1]["folds"] = folds
     split = cfg.eval.split
     markdown, numbers = compare.report(runs, cfg, rows(cfg), f"Evaluation extras on {split}")
+    folds = fold_table(runs)
+    if folds:
+        markdown += "\n\n" + folds
     flagged = thin(runs, cfg)
     markdown += f"\n\n## Operating points resting on fewer than {MIN_ERRORS} errors\n\n"
     markdown += "\n".join(flagged) if flagged else "None."

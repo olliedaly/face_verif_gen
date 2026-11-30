@@ -5,7 +5,14 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from face_verif_gen.extras import FAR_GRID, curve, error_counts, identification
+from face_verif_gen.extras import (
+    FAR_GRID,
+    T_10_FOLDS,
+    curve,
+    error_counts,
+    identification,
+    paired_folds,
+)
 from face_verif_gen.verify import bin_edges, pair_histograms, pick_faces
 
 
@@ -86,3 +93,20 @@ def test_error_counts_match_brute_force(photos):
         assert counts == brute_force_errors(emb, labels, threshold)
     assert 0 < error_counts(emb, labels, genuine, edges, strict)["people"] < 8
     assert 0 < error_counts(emb, labels, genuine, edges, middle)["false rejects"]
+
+
+def test_paired_folds_by_hand():
+    # Two seeds each over 10 folds. The seed means differ by 0.01 on odd folds and 0.03 on even:
+    # mean 0.02, standard deviation sqrt(10/9) * 0.01, so the interval's half width is
+    # 2.262 * 0.01 * sqrt(10 / 9) / sqrt(10).
+    a = np.full((2, 10), 0.90)
+    b = np.tile([0.93, 0.91], 5)[None].repeat(2, axis=0)
+    mean, low, high = paired_folds(a, b)
+    half = 2.262 * 0.01 * np.sqrt(10 / 9) / np.sqrt(10)
+    assert mean == pytest.approx(0.02)
+    assert (low, high) == pytest.approx((0.02 - half, 0.02 + half))
+
+
+def test_t_value_for_10_folds():
+    stats = pytest.importorskip("scipy.stats")
+    assert stats.t.ppf(0.975, 9) == pytest.approx(T_10_FOLDS, abs=5e-4)
