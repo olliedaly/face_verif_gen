@@ -1,6 +1,19 @@
 # The M5 runs compare.py rebuilds and compares: training run folders, each holding
-# eval-<split>/embeddings_<split>.pt from evaluate.py. Add each run as it finishes.
+# eval-<split>/embeddings_<split>.pt from evaluate.py.
 runs:
   - outputs/2026-11-25/09-14-23-m4-arcface-seed0   # IResNet-18, ArcFace, seed 0 (M4)
+  - outputs/m5/iresnet18-arcface-seed1
+  - outputs/m5/iresnet18-arcface-seed2
+  - outputs/m5/iresnet18-softmax-seed0
+  - outputs/m5/iresnet18-softmax-seed1
+  - outputs/m5/iresnet18-softmax-seed2
+  - outputs/m5/dinov2-arcface-seed0   # also the culprit reference
+  - outputs/m5/dinov2-arcface-seed1
+  - outputs/m5/dinov2-arcface-seed2
+  - outputs/m5/dinov2-softmax-seed0
+  - outputs/m5/dinov2-softmax-seed1
+  - outputs/m5/dinov2-softmax-seed2
+# The run whose culprit photos every run is compared with, in place of eval.culprit_reference.
+culprit_reference: outputs/m5/dinov2-arcface-seed0/eval-val/results_val.json
 seeds_needed: 3   # per combination, before any difference can count
 rescore: true   # false reads each evaluation's results_<split>.json instead of rescoring

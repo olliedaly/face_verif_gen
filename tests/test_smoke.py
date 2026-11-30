@@ -195,6 +195,7 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
         torch.save(saved, tiny_casia / f"seed {seed}" / "eval-val" / "embeddings_val.pt")
     both = again.copy()
     both.compare.runs = [str(tiny_casia / f"seed {seed}") for seed in (0, 1)]
+    both.compare.culprit_reference = None  # M5's own reference isn't in the tiny data
     both.out_dir = str(tiny_casia / "compared")
     numbers = compare.run(both)
     assert [run["seed"] for run in numbers["runs"]] == [0, 1]
@@ -205,7 +206,7 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
 
     # With seed 0's results as the culprit reference, seed 0 gets no culprit overlap, and seed
     # 1, the same embeddings, has every top impostor pair made of the reference's photos.
-    both.eval.culprit_reference = str(run_dir / "results_val.json")
+    both.compare.culprit_reference = str(run_dir / "results_val.json")
     numbers = compare.run(both)
     seed0, seed1 = (run["results"] for run in numbers["runs"])
     assert seed0["culprit overlap"] is None

@@ -10,7 +10,7 @@ every seed of one with every seed of the other gives 9 differences with three se
 difference counts only if all of them have the same sign and their mean is bigger than the largest
 gap between two seeds of either combination (predictions.md).
 
-  uv run python -m face_verif_gen.compare                          # val
+  uv run python -m face_verif_gen.compare                          # val, configs/compare/m5.yaml
   uv run python -m face_verif_gen.compare eval.split=test          # once, in M6
   uv run python -m face_verif_gen.compare compare.rescore=false    # reuse results_<split>.json
 """
@@ -214,6 +214,8 @@ def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
 
 def run(cfg: DictConfig) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if cfg.compare.get("culprit_reference"):
+        cfg.eval.culprit_reference = cfg.compare.culprit_reference
     markdown, numbers = report(load_runs(cfg, device), cfg)
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
