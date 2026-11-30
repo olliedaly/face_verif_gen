@@ -91,6 +91,17 @@ def degrade(images: torch.Tensor, kind: str, level, seed: int) -> torch.Tensor:
     raise ValueError(f"unknown degradation {kind!r}")
 
 
+def degrade_in_batches(
+    images: torch.Tensor, kind: str, level, seed: int, device: torch.device, batch: int = 1024
+) -> torch.Tensor:
+    """degrade on the CPU-held images, batch by batch on device, so a large split fits in GPU
+    memory; the same output as one call. The squares are drawn in one call over every photo
+    instead, on the CPU, as their random positions depend on how many photos are drawn for."""
+    if kind == "occlude":
+        return degrade(images, kind, level, seed)
+    return torch.cat([degrade(b.to(device), kind, level, seed).cpu() for b in images.split(batch)])
+
+
 @torch.inference_mode()
 def cross_histograms(
     clean: torch.Tensor,
@@ -192,8 +203,10 @@ def run(cfg: DictConfig) -> dict:
         for f in folders
     }
     for kind, level in [("clean", 0), *severities(cfg)]:
-        photos = images if kind == "clean" else degrade(images.to(device), kind, level, r.seed)
-        photos = photos.cpu()
+        if kind == "clean":
+            photos = images
+        else:
+            photos = degrade_in_batches(images, kind, level, r.seed, device)
         for folder, info in zip(folders, runs, strict=True):
             raw = embed_all(photos, models[folder])
             unit = F.normalize(raw, dim=1)

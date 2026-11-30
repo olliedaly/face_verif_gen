@@ -7,7 +7,14 @@ import torch.nn.functional as F
 
 from face_verif_gen import metrics
 from face_verif_gen.fixes import GREY
-from face_verif_gen.robustness import cross_histograms, degrade, downscale, jpeg, occlude
+from face_verif_gen.robustness import (
+    cross_histograms,
+    degrade,
+    degrade_in_batches,
+    downscale,
+    jpeg,
+    occlude,
+)
 from face_verif_gen.verify import bin_edges, pair_histograms
 
 
@@ -81,3 +88,11 @@ def test_clean_against_clean_gives_the_ordinary_tar_at_far():
     assert metrics.tar_at_far(edges, edges, 1e-2, *both_ways) == metrics.tar_at_far(
         edges, edges, 1e-2, *once
     )
+
+
+@pytest.mark.parametrize(
+    "kind, level", [("blur", 2), ("downscale", 24), ("jpeg", 20), ("occlude", 40)]
+)
+def test_degrading_in_batches_matches_one_call(images, kind, level):
+    batched = degrade_in_batches(images, kind, level, seed=5, device=torch.device("cpu"), batch=4)
+    assert torch.equal(batched, degrade(images, kind, level, seed=5))
