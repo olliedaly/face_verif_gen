@@ -7,8 +7,8 @@ UI share: of the impostor pairs at or above the FAR 1e-5 threshold, the share th
 Top impostor pairs: those same pairs, broken down: how many photos they involve, how many of
   those the unsure rule flags, the share of pairs with both photos flagged, and their cosines.
 Fix lift: TAR gained at FAR 1e-5 by the unsure rule and by cohort normalisation (evaluate.py).
-Culprit overlap: how many of the photos in a model's top 450 val impostor pairs are among the
-  DINOv2 ArcFace run's.
+Culprit overlap: the share of a model's top 450 val impostor pairs that include one of a reference
+  run's culprit photos, the photos in its own top 450; a photo counts once for every pair it is in.
 Emergence: UI tightness after every epoch, on a fixed probe set (train.py).
 """
 
@@ -88,10 +88,10 @@ def top_pairs(
 
 
 @torch.inference_mode()
-def top_impostor_photos(
+def top_impostor_pairs(
     emb: torch.Tensor, labels: torch.Tensor, n_pairs: int, chunk: int = 256
-) -> torch.Tensor:
-    """The photos in the n_pairs highest-cosine impostor pairs, as sorted indices into emb."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The n_pairs highest-cosine impostor pairs, as two tensors of indices into emb."""
     n = len(emb)
     columns = torch.arange(n, device=emb.device)
     values, pairs = [], []
@@ -106,4 +106,10 @@ def top_impostor_photos(
         values.append(v[keep])
         pairs.append(torch.stack([rows[flat[keep] // n], flat[keep] % n], dim=1))
     top = torch.cat(values).topk(min(n_pairs, sum(len(v) for v in values))).indices
-    return torch.cat(pairs)[top].unique()
+    i, j = torch.cat(pairs)[top].T
+    return i, j
+
+
+def culprit_overlap(i: torch.Tensor, j: torch.Tensor, in_reference: torch.Tensor) -> float:
+    """The share of the pairs (i[k], j[k]) with a photo in the reference's culprit photos."""
+    return float((in_reference[i] | in_reference[j]).float().mean())

@@ -284,4 +284,23 @@ so TAR at FAR 1e-5 may differ between seeds far more than the cluster metrics do
 
 ## Changes
 
-None yet. Each entry gives the date, what changed and why.
+Each entry gives the date, what changed and why.
+
+- **2026-11-29: culprit overlap now counts pairs, not photos.** I changed it after seeing every
+  M5 result on val, and before looking at test.
+  - **Before:** how many of a model's culprit photos are also culprits of the DINOv2 ArcFace
+    seed 0 retrain (the reference). Culprit photos are the photos in a model's 450
+    highest-scoring val impostor pairs.
+  - **What was wrong with a count of photos:**
+    - Those 450 pairs are made of 40 to 46 photos for IResNet-18 ArcFace, where a few photos
+      are in dozens of pairs each, and of about 620 for softmax, where most photos are in a
+      single pair.
+    - A model with 620 photos hits the reference's 64 by chance far more often: about 4 photos,
+      against 0.3 for 43 photos. So softmax's 20 and IResNet-18 ArcFace's 17 looked alike,
+      though the first is about 5 times chance and the second about 60 times.
+    - The reference was also compared with itself and scored 64 of 64.
+  - **Now:** the share of a model's 450 top impostor pairs that include one of the reference's
+    culprit photos, so a photo counts once for every pair it is in, as with UI share. Pairs
+    drawn at random would give about 1.3%.
+  - **The reference run gets no culprit overlap.** So DINOv2 ArcFace has two seeds for this
+    measure, and no difference in culprit overlap involving it can count.

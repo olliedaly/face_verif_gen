@@ -23,7 +23,13 @@ import torch
 from omegaconf import DictConfig
 
 from face_verif_gen import metrics
-from face_verif_gen.cluster import top_impostor_photos, top_pairs, ui_share, ui_tightness
+from face_verif_gen.cluster import (
+    culprit_overlap,
+    top_impostor_pairs,
+    top_pairs,
+    ui_share,
+    ui_tightness,
+)
 from face_verif_gen.data import FaceDataset
 from face_verif_gen.fixes import (
     COHORT_RANGE,
@@ -168,6 +174,7 @@ def score(saved: dict, cfg: DictConfig, device: torch.device) -> dict:
 
     ev_split = splits[ev.split]
     results = {
+        "run": saved.get("run"),  # which model made the embeddings, when known
         "split": ev.split,
         "FAR targets": fars,
         "photos": len(ev_split["emb"]),
@@ -229,12 +236,26 @@ def score(saved: dict, cfg: DictConfig, device: torch.device) -> dict:
     for key, value in top_pairs(*top_pair_inputs).items():
         results[f"top impostor pairs: {key}"] = value
     val = splits["val"]
-    culprit = top_impostor_photos(val["emb"], val["labels"], ev.culprit_pairs).cpu().numpy()
-    culprits = sorted(val["paths"][culprit].tolist())
-    results["culprit photos"] = culprits
+    i, j = top_impostor_pairs(val["emb"], val["labels"], ev.culprit_pairs)
+    culprit = torch.cat([i, j]).unique().cpu().numpy()
+    results["culprit pairs"] = len(i)
+    results["culprit photos"] = sorted(val["paths"][culprit].tolist())
     if ev.culprit_reference:
-        reference = set(Path(ev.culprit_reference).read_text().split())
-        results["culprit overlap"] = len(reference.intersection(culprits))
+        reference = json.loads(Path(ev.culprit_reference).read_text())
+        if not reference.get("run"):
+            raise SystemExit(
+                f"{ev.culprit_reference} doesn't say which run it is from. Score that run again."
+            )
+        photos = set(reference["culprit photos"])
+        in_reference = torch.as_tensor([p in photos for p in val["paths"]], device=i.device)
+        n, k = len(in_reference), int(in_reference.sum())
+        results["culprit reference"] = reference["run"]
+        results["culprit reference photos"] = k
+        # The share if each pair's two photos were drawn at random from val.
+        results["culprit overlap by chance"] = 1 - (n - k) * (n - k - 1) / (n * (n - 1))
+        # The reference run would score 100% against itself.
+        is_reference = reference["run"] == saved.get("run")
+        results["culprit overlap"] = None if is_reference else culprit_overlap(i, j, in_reference)
     return results
 
 
@@ -281,11 +302,18 @@ def table(results: dict) -> str:
         key = f"{fix}: lift at FAR {strictest}"
         lo, hi = results[f"{key}, 95% interval"]
         lines.append(f"{key}: {results[key]:+.1%} [{lo:+.1%}, {hi:+.1%}]")
-    if "culprit overlap" in results:
-        lines.append(
-            f"culprit overlap: {results['culprit overlap']} of "
-            f"{len(results['culprit photos'])} photos"
-        )
+    if "culprit reference" in results:
+        ref = results["culprit reference"]
+        ref = f"{ref['model']} {ref['head']} seed {ref['seed']}"
+        if results["culprit overlap"] is None:
+            lines.append(f"culprit overlap: none, this run is the reference ({ref})")
+        else:
+            lines.append(
+                f"culprit overlap: {results['culprit overlap']:.1%} of the top "
+                f"{results['culprit pairs']} impostor pairs include one of {ref}'s "
+                f"{results['culprit reference photos']} culprit photos; by chance, about "
+                f"{results['culprit overlap by chance']:.1%}"
+            )
     return "\n".join(lines)
 
 

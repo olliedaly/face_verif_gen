@@ -50,7 +50,7 @@ def metrics(cfg: DictConfig) -> list[tuple[str, str, str]]:
             "share",
         ),
         ("top impostor pairs: photos", "photos in the top impostor pairs", "count"),
-        ("culprit overlap", "culprit overlap", "count"),
+        ("culprit overlap", "culprit overlap", "share"),
     ]
 
 
@@ -122,12 +122,18 @@ def name(combination: tuple[str, str]) -> str:
     return " ".join(NAMES.get(part, str(part)) for part in combination)
 
 
+def values(group: list[dict], key: str) -> list[float]:
+    """The runs' values of one metric, leaving out the runs without one."""
+    return [run["results"][key] for run in group if run["results"].get(key) is not None]
+
+
 def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
     """The Markdown tables, and every number in them."""
     groups = combinations(runs)
-    # A metric some run lacks is left out: culprit overlap without a reference, or the top
-    # impostor pairs' photos when no pair reaches the threshold.
-    rows = [m for m in metrics(cfg) if all(run["results"].get(m[0]) is not None for run in runs)]
+    # A run can lack a metric: the culprit reference run has no culprit overlap, and a run with
+    # no impostor pair at the threshold has no top impostor pairs. It shows as "–" and leaves
+    # its combination a seed short for that metric. A metric no run has is left out.
+    rows = [m for m in metrics(cfg) if values(runs, m[0])]
     needed = cfg.compare.seeds_needed
     lines = [f"# Results on {cfg.eval.split}", ""]
 
@@ -140,10 +146,25 @@ def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
         lines += [f"Fewer than {needed} seeds, so no difference between them counts yet:", ""]
         lines += [*short, ""]
 
+    with_reference = [run["results"] for run in runs if run["results"].get("culprit reference")]
+    if with_reference and "culprit overlap" in [key for key, _, _ in rows]:
+        r = with_reference[0]
+        ref = r["culprit reference"]
+        lines += [
+            f"Culprit overlap: the share of a run's top {r['culprit pairs']} impostor pairs on "
+            f"val that include one of the {r['culprit reference photos']} photos in "
+            f"{name((ref['model'], ref['head']))} seed {ref['seed']}'s. Pairs drawn at random "
+            f"would give about {r['culprit overlap by chance']:.1%}. That run itself has none.",
+            "",
+        ]
+
     lines += ["## Runs", "", "| run | " + " | ".join(label for _, label, _ in rows) + " |"]
     lines.append("|---" * (len(rows) + 1) + "|")
     for run in runs:
-        cells = [show(run["results"][key], kind) for key, _, kind in rows]
+        cells = [
+            "–" if run["results"].get(key) is None else show(run["results"][key], kind)
+            for key, _, kind in rows
+        ]
         title = f"{name((run['model'], run['head']))}, seed {run['seed']}"
         lines.append(f"| {title} | " + " | ".join(cells) + " |")
 
@@ -153,16 +174,21 @@ def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
     for combination, group in groups.items():
         cells = []
         for key, _, kind in rows:
-            values = [run["results"][key] for run in group]
-            spread = f"[{show(min(values), kind)}, {show(max(values), kind)}]"
-            cells.append(f"{show(float(np.mean(values)), kind)} {spread}")
+            found = values(group, key)
+            if not found:
+                cells.append("–")
+                continue
+            spread = f"[{show(min(found), kind)}, {show(max(found), kind)}]"
+            cell = f"{show(float(np.mean(found)), kind)} {spread}"
+            if len(found) < len(group):
+                cell += f" ({len(found)} of {len(group)} seeds)"
+            cells.append(cell)
         seeds = f"{len(group)} seed" + ("s" if len(group) > 1 else "")
         lines.append(f"| {name(combination)} ({seeds}) | " + " | ".join(cells) + " |")
 
     comparisons = {}
     for a, b in differ_in_one(groups):
         title = f"{name(b)} minus {name(a)}"
-        enough = len(groups[a]) >= needed and len(groups[b]) >= needed
         lines += ["", f"## {title}", ""]
         lines += [
             "| | mean difference [smallest, largest] | largest seed gap | counts |",
@@ -170,11 +196,13 @@ def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
         ]
         comparisons[title] = {}
         for key, label, kind in rows:
-            d = difference(
-                [run["results"][key] for run in groups[a]],
-                [run["results"][key] for run in groups[b]],
-            )
+            found_a, found_b = values(groups[a], key), values(groups[b], key)
+            if not found_a or not found_b:
+                lines.append(f"| {label} | – | – | – |")
+                continue
+            d = difference(found_a, found_b)
             comparisons[title][key] = d
+            enough = len(found_a) >= needed and len(found_b) >= needed
             spread = f"[{show(d['smallest'], kind, True)}, {show(d['largest'], kind, True)}]"
             counts = ("yes" if d["counts"] else "no") if enough else "too few seeds"
             lines.append(

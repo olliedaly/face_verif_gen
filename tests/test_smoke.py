@@ -198,8 +198,24 @@ def test_train_then_evaluate(tiny_casia, cpu_only, capsys, monkeypatch):
     both.out_dir = str(tiny_casia / "compared")
     numbers = compare.run(both)
     assert [run["seed"] for run in numbers["runs"]] == [0, 1]
-    assert all(run["results"] == results for run in numbers["runs"])
+    for run in numbers["runs"]:
+        label = {"model": "iresnet18", "head": "arcface", "seed": run["seed"]}
+        assert run["results"] == results | {"run": label}
     assert (tiny_casia / "compared" / "compare_val.md").exists()
+
+    # With seed 0's results as the culprit reference, seed 0 gets no culprit overlap, and seed
+    # 1, the same embeddings, has every top impostor pair made of the reference's photos.
+    both.eval.culprit_reference = str(run_dir / "results_val.json")
+    numbers = compare.run(both)
+    seed0, seed1 = (run["results"] for run in numbers["runs"])
+    assert seed0["culprit overlap"] is None
+    assert seed1["culprit overlap"] == 1.0
+    assert seed1["culprit reference photos"] == len(results["culprit photos"])
+    markdown = (tiny_casia / "compared" / "compare_val.md").read_text()
+    assert "Culprit overlap: the share of a run's top" in markdown
+    assert next(line for line in markdown.splitlines() if "ArcFace, seed 0 |" in line).endswith(
+        "| – |"
+    )
 
 
 def test_embeddings_made_with_other_settings_are_refused(tiny_casia, cpu_only):

@@ -91,9 +91,16 @@ def test_report_with_too_few_seeds_lets_nothing_count():
     assert ui_share.endswith("| too few seeds |")
 
 
-def test_a_metric_one_run_lacks_is_left_out():
+def test_a_run_without_a_value_leaves_its_combination_a_seed_short():
     runs, cfg = fake_runs({"softmax": [0.02, 0.03, 0.02], "arcface": [0.98, 1.0, 0.99]})
     runs[0]["results"]["top impostor pairs: photos"] = None  # no pair reached the threshold
-    markdown, _ = report(runs, cfg)
-    assert "photos in the top impostor pairs" not in markdown
-    assert "| UI share |" in markdown
+    lines = report(runs, cfg)[0].splitlines()
+
+    def line(start: str) -> str:
+        return next(line for line in lines if line.startswith(start))
+
+    assert line("| IResNet-18 softmax, seed 0 |").endswith("| – |")  # its last column
+    assert line("| IResNet-18 softmax, seed 1 |").endswith("| 0.5 |")
+    assert "(2 of 3 seeds)" in line("| IResNet-18 softmax (3 seeds) |")
+    assert line("| photos in the top impostor pairs |").endswith("| too few seeds |")
+    assert line("| UI share |").endswith("| yes |")  # other metrics still count
