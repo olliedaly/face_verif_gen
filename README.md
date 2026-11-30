@@ -164,7 +164,11 @@ predictions.md: culprit overlap counts pairs rather than photos.
   use photos ruined on purpose; naturally unreadable photos may differ.
 - **The degradations are synthetic.** X6 and X7 blur, shrink, compress and cover photos in
   code; real captures fail in other ways too.
-- **The explanation of why ArcFace clusters fits the measurements but isn't proven.**
+- **Why ArcFace clusters is explained, not proven.** The explanation, that ArcFace's margin
+  pushes unreadable photos away from every identity at once so they gather in one place, is in
+  [The cluster](#the-cluster-arcface-forms-it-softmax-doesnt) above, and in more detail with
+  M4's angle measurements in [predictions.md](predictions.md). It fits those measurements, but
+  no experiment here isolates it.
 
 ## Method
 
