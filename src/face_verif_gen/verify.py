@@ -46,6 +46,7 @@ def embed(
     num_workers: int = 0,
     flip: bool = False,
     degrade: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    unit: bool = True,
 ) -> torch.Tensor:
     """Unit-length float32 embeddings of dataset[indices], on device.
 
@@ -53,6 +54,7 @@ def embed(
     statistics, so a photo's embedding would depend on the photos sharing its batch.
     flip: add the mirrored photo's embedding before normalising, as the benchmarks are scored.
     degrade: applied to each uint8 batch first, to embed ruined copies of the photos.
+    unit: False keeps each embedding's own length, which the model's last layer gives it.
     """
     if model.training:
         raise RuntimeError("model is in train mode: call model.eval() before embedding")
@@ -65,7 +67,7 @@ def embed(
         e = model(preprocess(images))
         if flip:
             e = e + model(preprocess(images.flip(-1)))
-        embeddings.append(F.normalize(e.float(), dim=1))
+        embeddings.append(F.normalize(e.float(), dim=1) if unit else e.float())
     return torch.cat(embeddings)
 
 

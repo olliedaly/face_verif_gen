@@ -20,8 +20,17 @@ cohort_k: 300
 culprit_pairs: 450   # the top val impostor pairs whose photos culprit overlap compares
 culprit_reference: null   # a run's results_val.json: the culprit photos the others are compared with
 probe_size: 2000   # val photos UI tightness is tracked on after every training epoch
+gallery_seed: 0   # X5: which photo of each person is enrolled for 1:N identification
+cmc_ranks: 20   # X5: the CMC curve's last rank
 benchmarks:   # LFW and four harder sets, as InsightFace .bin files
   hf_repo: gaunernst/face-recognition-eval   # a third-party re-upload
   revision: 9921cccf7bc4b317c3021c0eb9d1330d3d732fc0
   root: data/benchmarks
   names: [lfw, cfp_fp, cplfw, calfw, agedb_30]
+robustness:   # X6 and X7: one photo of each pair degraded, at each severity in turn
+  blur: [1, 2, 3, 4, 6]   # Gaussian sigma, in pixels; 6 is the unsure rule's blur
+  downscale: [56, 32, 24, 16, 8]   # side shrunk to, in pixels, then enlarged back to 112
+  jpeg: [50, 30, 20, 10, 5]   # JPEG quality, 100 best
+  occlude: [20, 40, 60, 80]   # side of a grey square, in pixels; 80 covers half the face
+  seed: 0   # where the squares go
+  far: 0.0001   # the FAR TAR is read at

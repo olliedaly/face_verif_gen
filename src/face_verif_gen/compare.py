@@ -55,6 +55,10 @@ def metrics(cfg: DictConfig) -> list[tuple[str, str, str]]:
 
 
 def show(value: float, kind: str, difference: bool = False) -> str:
+    """A share as a percentage, its differences in points; a cosine to 3 places; a rate such as
+    a FAR in scientific notation; a count as it is."""
+    if kind == "rate":
+        return f"{value:+.1e}" if difference else f"{value:.1e}"
     if kind == "share":
         return f"{100 * value:+.1f} points" if difference else f"{value:.1%}"
     if kind == "cosine":
@@ -127,15 +131,18 @@ def values(group: list[dict], key: str) -> list[float]:
     return [run["results"][key] for run in group if run["results"].get(key) is not None]
 
 
-def report(runs: list[dict], cfg: DictConfig) -> tuple[str, dict]:
-    """The Markdown tables, and every number in them."""
+def report(
+    runs: list[dict], cfg: DictConfig, rows: list | None = None, title: str | None = None
+) -> tuple[str, dict]:
+    """The Markdown tables, and every number in them, for the metrics in rows (key, label, kind):
+    metrics(cfg) unless given."""
     groups = combinations(runs)
     # A run can lack a metric: the culprit reference run has no culprit overlap, and a run with
     # no impostor pair at the threshold has no top impostor pairs. It shows as "–" and leaves
     # its combination a seed short for that metric. A metric no run has is left out.
-    rows = [m for m in metrics(cfg) if values(runs, m[0])]
+    rows = [m for m in (metrics(cfg) if rows is None else rows) if values(runs, m[0])]
     needed = cfg.compare.seeds_needed
-    lines = [f"# Results on {cfg.eval.split}", ""]
+    lines = [f"# {title or f'Results on {cfg.eval.split}'}", ""]
 
     short = [
         f"- {name(c)}: seeds {[run['seed'] for run in group]}"
