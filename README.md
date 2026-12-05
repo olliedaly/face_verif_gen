@@ -66,6 +66,17 @@ flagged unreadable, and both photos are flagged in every pair. Softmax's are spr
 TAR at FAR 1e-4. On DINOv2 the cluster is weaker and varies between seeds: UI tightness and UI
 share count, the fix lifts don't.
 
+**What the top pairs look like.** I looked at each combination's 24 highest-scoring
+different-person pairs on val, for one seed each, in a private notebook that isn't committed:
+CASIA's licence doesn't allow publishing its faces.
+- **ArcFace, both backbones:** every photo is unreadable, and the unsure rule flags every one.
+  IResNet-18's 24 pairs are built from only 9 photos and DINOv2's from 13; 5 photos are in both.
+- **Softmax, both backbones:** mostly not look-alikes but mislabelled photos: one person's
+  photo filed under someone else, matching the photos of the person it shows. On IResNet-18,
+  12 of the 24 pairs are a single photo filed under person #311 matched with 12 photos of #221,
+  and the same photo is in DINOv2's top pairs too. So mislabelled data, not the model, sets
+  softmax's very highest impostor scores.
+
 **Why ArcFace and not softmax: an explanation that fits the measurements, not a proof.** ArcFace
 adds a margin of 0.5 radians (28.6°) to the angle between a photo and its own identity. Once that
 angle passes (180° − 28.6°) / 2 = 75.7°, moving the photo away from every identity at once lowers
@@ -155,6 +166,10 @@ predictions.md: culprit overlap counts pairs rather than photos.
 - **One dataset, and a small one.** CASIA-WebFace has about 490,000 photos of 10,572 people, and
   an estimated 9% to 13% are of the wrong person. Larger datasets may form the cluster
   differently.
+- **Mislabelled photos set part of softmax's strict threshold.** Its top different-person
+  pairs are mostly one person's photo filed under someone else (see
+  [What the top pairs look like](#the-cluster-arcface-forms-it-softmax-doesnt)), so its TAR at
+  FAR 1e-5 is probably understated. ArcFace has the same photos, but its cluster scores higher.
 - **The backbone comparison isn't clean.** DINOv2 was fine-tuned for 10 epochs with
   i_use_arc_btw's recipe; IResNet-18 was trained from scratch for 26 epochs with AdaFace's. So
   "backbone" here also covers pretraining, optimiser and schedule.
