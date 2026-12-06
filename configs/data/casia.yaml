@@ -13,3 +13,4 @@ people: null   # train on only the first N training people, e.g. 1000 for the M3
 n_val: 500
 n_test: 1000
 split_seed: 0
+extra: null   # <stem> of <stem>_images.npy and <stem>_labels.npy: photos added to training (M7)

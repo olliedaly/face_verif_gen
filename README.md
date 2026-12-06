@@ -222,7 +222,19 @@ uv run python -m face_verif_gen.compare      # the twelve runs in configs/compar
 # M6: the extras on val, then everything once on test
 bash scripts/m6.sh val
 bash scripts/m6.sh test
+
+# M7: tag the photos, find the weakness on val, build each arm's added photos, retrain
+uv run python -m face_verif_gen.tags out_dir=outputs/m7                  # val
+uv run python -m face_verif_gen.tags gap.split=train out_dir=outputs/m7  # train
+uv run python -m face_verif_gen.slices out_dir=outputs/m7
+uv run python -m face_verif_gen.m7_data gap.step=references out_dir=outputs/m7
+(cd ../vec2face_plus && .venv/bin/python "$OLDPWD/scripts/m7_vec2face.py" "$OLDPWD/data/m7")
+uv run python -m face_verif_gen.m7_data gap.step=select out_dir=outputs/m7
+bash scripts/m7.sh
 ```
+
+M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned
+next to this repo, with its own environment and weights as its README describes.
 
 Results land in `outputs/m6/<split>/`: `compare/compare_<split>.md` for TAR and the cluster
 metrics, `extras_<split>.md` for X1 to X5 and `robustness_<split>.md` for X6 and X7, each with

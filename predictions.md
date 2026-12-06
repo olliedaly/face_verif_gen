@@ -304,3 +304,241 @@ Each entry gives the date, what changed and why.
     drawn at random would give about 1.3%.
   - **The reference run gets no culprit overlap.** So DINOv2 ArcFace has two seeds for this
     measure, and no difference in culprit overlap involving it can count.
+
+# M7
+
+## Aim
+
+Test whether adding generated photos to training fixes a specific weakness of a face model.
+
+## Data
+
+- CASIA-WebFace, split by person: 9,072 people for training, 500 for val and 1,000 for test. Val
+  is used for every choice. Test is used once, at the end.
+- Val's 500 people have 23,062 photos.
+- **Scored photos:** up to 20 per person, picked at random with a fixed seed (`face_seed: 0`), as
+  in M4 to M6, so that people with hundreds of photos don't dominate. 358 people give 20; the
+  other 142 have fewer and give all of theirs. Total: 9,492.
+- **Same-person pairs:** every pair of scored photos of one person: 86,292. A person with 20
+  photos gives 190.
+- **Different-person pairs:** every pair of scored photos of two different people: 44,957,994.
+
+## Plan
+
+1. Find the kind of same-person pair the model wrongly rejects most often on val.
+2. Generate training photos of that kind. Turned heads come from Arc2Face, an image generator
+   that draws new photos of a person from their existing photos. Blurred, darkened or brightened
+   photos come from code applied to real training photos.
+3. Check that each generated photo shows the intended change and still shows the same person.
+4. Retrain twice: once with these photos added, and once with the same number of generated
+   photos not of that kind. A fix that appears only in the first run comes from the kind of
+   photo, not the number.
+5. Measure both retrained models on test, once.
+
+## Scoring
+
+- The model maps each photo to an embedding of 512 numbers. The cosine of two embeddings
+  measures how alike they are, from −1 to 1.
+- **Cohort normalisation** (from M6): each photo is compared with 18,144 training photos of
+  other people, 2 per training person. A pair's score is how many standard deviations the
+  cosine of its two embeddings lies above each photo's typical cosine with those people,
+  averaged over the two photos. A photo that resembles everyone gets lower scores.
+- **Threshold:** set on val so that 1 in 10,000 different-person pairs scores above it (FAR
+  1e-4). Pairs above it are accepted as the same person.
+- **FNMR:** the share of same-person pairs scoring below the threshold, i.e. wrongly rejected.
+- **Unreadable photos:** photos too blurred, dark or covered for the model to identify. M6 found
+  that they match many people and cause most of the highest-scoring different-person pairs.
+- **Unsure flag** (from M6): 9,072 training photos, one per training person, were ruined
+  (shrunk to 8 × 8 pixels, heavily blurred, or half covered by a grey square). The average of
+  their embeddings is the model's "can't tell who this is" direction. The 1% of val photos
+  closest to it are flagged as unreadable.
+
+## Model
+
+IResNet-18 trained with ArcFace on the training split: three copies, trained in M4 and M5 with
+seeds 0, 1 and 2. The seed sets the starting weights, the order of photos and which photos are
+mirrored. ArcFace is a loss that requires each photo to be closer to its own person than to any
+other, by a fixed angle.
+
+- **Why this model:** M5 trained four models: IResNet-18 or DINOv2 (a network pretrained on
+  general images), each with ArcFace or softmax loss. With cohort normalisation, this one did
+  best on test: it accepted 54.7% of same-person pairs at a threshold passing 1 in 100,000
+  different-person pairs. It was trained only on CASIA-WebFace, so pretraining on other data
+  cannot explain a weakness or a fix.
+- **Why cohort normalisation:** without it, unreadable photos set the threshold and the three
+  copies disagree. FNMR on val ranges from 45.9% to 50.7% across copies without it, and from
+  35.7% to 35.9% with it. Agreement within 0.2 points lets a gain of a few points be told apart
+  from differences between training runs.
+
+The model's FNMR on val is therefore about 36%.
+
+## Tags
+
+Measured by `tags.py` on all 23,062 val photos, without a face model, so that grouping pairs by
+them does not depend on the model being tested, and each can be produced in generated photos.
+
+- **Yaw:** how far the head is turned left or right, in degrees; 0 faces the camera. From
+  6DRepNet, a published head-pose estimator. CFP-FP is a benchmark of 7,000 pairs, each a
+  frontal and a profile photo of one person. On it, 6DRepNet reads frontal photos at a median of
+  2.7° and profiles, truly about 90°, at 61°. It reads the profile as more turned in all 7,000
+  pairs. It ranks photos correctly but underestimates large turns.
+- **Sharpness:** the variance over the face of the Laplacian, a filter that is 0 where
+  brightness is constant or changes linearly, and large at abrupt changes such as the outline of
+  an eye. Blur lowers it. Only its ranking is used.
+- **Brightness:** the mean grey level over the face, from 0 (black) to 255 (white).
+
+"The face" is rows 36 to 99 and columns 28 to 83 of the 112 × 112 aligned photo, which contain
+the eyes, nose and mouth.
+
+## Slices
+
+FNMR over all same-person pairs measures how often the model fails, not on which pairs. Grouping
+the pairs by a tag and computing FNMR per group shows which property raises the failure rate,
+and so which photos to generate. Each group is a slice.
+
+Only same-person pairs are sliced. The target is failure to recognise one person across a change
+of head turn, sharpness or light, which is a wrong rejection. At this threshold there are about
+31,000 wrong rejections (36% of 86,292) and about 4,500 wrong acceptances (1 in 10,000 of
+44,957,994).
+
+Four groupings each give a pair one number from its two photos:
+
+1. **Turn difference:** the difference between the two photos' yaws, ignoring left or right.
+   - The model was trained with random mirroring, and treats a photo and its mirror image as
+     nearly identical. Their median cosine is 0.91, against 0.47 for two photos of one person
+     (seed 0, the 9,492 scored photos).
+   - Counting direction would add 9,275 pairs, turned in opposite directions by amounts less
+     than 40° apart, to the 40°-and-over slice, which holds 8,467.
+   - Cut-offs: 10°, 20°, 30° and 40°. With 40°, the most extreme turn slice holds 9.8% of pairs,
+     close to the most extreme slice of each other grouping (9.3% to 9.5%). A smaller, more
+     extreme slice would have a larger rise for that reason alone.
+2. **Sharpness of the blurrier photo,** since a pair is limited by its worse photo.
+   - Cut-offs: the sharpness values below which 5%, 10%, 25% and 50% of the scored photos fall.
+   - A pair is in the blurriest slice if either photo is among the blurriest 5%, so that slice
+     holds about 10% of pairs.
+3. **Brightness of the darker photo.** Cut-offs: the darkest 5%, 10% and 25% of scored photos.
+4. **Brightness of the brighter photo.** Cut-offs: the brightest 5%, 10% and 25% of scored
+   photos.
+
+| Slice | Same-person pairs | People |
+|---|---|---|
+| **Turn difference** | | |
+| under 10° | 40,200 | 500 |
+| 10° to 20° | 20,252 | 500 |
+| 20° to 30° | 11,263 | 483 |
+| 30° to 40° | 6,110 | 436 |
+| 40° and over | 8,467 | 366 |
+| **Blurrier photo** | | |
+| blurriest 5% (sharpness under 41.8) | 8,225 | 268 |
+| 5% to 10% (41.8 to 64.0) | 7,815 | 267 |
+| 10% to 25% (64.0 to 140.4) | 20,490 | 441 |
+| 25% to 50% (140.4 to 350.6) | 26,089 | 492 |
+| both in the sharper half (350.6 and over) | 23,673 | 497 |
+| **Darker photo** | | |
+| darkest 5% (grey level under 68.2) | 8,021 | 225 |
+| 5% to 10% (68.2 to 81.9) | 7,334 | 258 |
+| 10% to 25% (81.9 to 106.6) | 19,623 | 436 |
+| neither in the darkest 25% (106.6 and over) | 51,314 | 498 |
+| **Brighter photo** | | |
+| brightest 5% (grey level over 184.6) | 8,016 | 213 |
+| 5% to 10% (174.4 to 184.6) | 7,353 | 266 |
+| 10% to 25% (156.7 to 174.4) | 20,185 | 422 |
+| neither in the brightest 25% (156.7 and under) | 50,738 | 500 |
+
+Each grouping covers all 86,292 pairs once. There are 18 slices.
+
+## Minimum size
+
+A slice is used only if it has at least 600 pairs from at least 50 people.
+
+- With 600 pairs, the 95% Wilson interval (a standard confidence interval for a proportion) of
+  an FNMR is at most ±4 points.
+- With at least 50 people, a few people's photos cannot determine a slice.
+- All 18 slices qualify. The smallest is turn difference 30° to 40°, with 6,110 pairs. The
+  fewest people, 213, are in the brightest 5%.
+
+## Rule
+
+1. **Rise:** for each slice and each seed, the slice's FNMR minus the FNMR over all 86,292
+   pairs.
+2. **The weakness** is the slice with the largest rise averaged over the three seeds, provided
+   its rise is positive for every seed.
+3. **95% interval of its rise:** resample the 500 val people with replacement 1,000 times,
+   recompute the rise each time, and take the middle 95%. People are resampled rather than pairs
+   because pairs that share a person are correlated.
+4. **Unsure check:** recompute the rise without pairs that contain a flagged photo. If the rise
+   falls by more than half, the slice is mainly unreadable photos, which added training photos
+   cannot fix. The weakness is then the slice with the next largest rise.
+
+## Fixed in advance
+
+Among 18 slices, some will have a high FNMR by chance. Choosing slices or the rule after seeing
+their FNMRs would favour those slices, and their excess would shrink on retesting whether or not
+anything was fixed. The slices and the rule were therefore fixed before any slice's FNMR was
+computed. Only the tags and the slice sizes, which do not use the model, had been examined.
+Changes after that point are recorded under [Changes to M7](#changes-to-m7).
+
+## Outside checks
+
+Not used to choose the weakness. After retraining, accuracy (the share of pairs judged
+correctly) on CFP-FP and CPLFW, whose pairs differ in head turn, and on CALFW and AgeDB-30,
+whose pairs differ in age. They test whether a fix holds beyond CASIA-WebFace.
+
+## Result on val
+
+`slices.py`, written to `outputs/m7/slices_val.md`.
+
+- **The weakness: turn difference 40° and over.** FNMR 68.8%, 69.2% and 68.5% for seeds 0, 1
+  and 2, against 35.7%, 35.9% and 35.9% over all same-person pairs. Mean rise: +33.0 points,
+  95% interval +30.7 to +35.4.
+- **Unsure check:** without pairs containing a flagged photo the rise is +32.3 points, so
+  unreadable photos explain almost none of it.
+- **FNMR rises steadily with turn difference:** 26% under 10°, 33% at 10° to 20°, 41% at 20° to
+  30°, 51% at 30° to 40°, 69% at 40° and over.
+- **Next largest rises:** the blurriest 5% of photos, +26.9 points (+24.3 without flagged pairs),
+  and the darkest 5%, +16.6. The brightest photos are matched better than average: every
+  brighter-photo slice above the 75% cut-off has a negative rise.
+- Every pair in the weakness that all three seeds reject, 4,980 pairs, is listed by path in
+  `outputs/m7/weakness_failures_val.csv`.
+
+## Generated photos
+
+- **Generator:** Vec2Face+ (Wu et al., 2025), built to make face-recognition training sets. It
+  draws a 112 × 112 photo, in the same alignment as CASIA-WebFace's, from a person's identity
+  code (from its own face model, ArcFace R100 trained on Glint360K) and a drawing of five
+  landmarks that sets the head's pose. Its generator was trained on WebFace4M.
+- **Trial, on 20 val people the model never trained on,** 5 front-facing photos each, scored by
+  seed 0 with cohort normalisation at FAR 1e-4. Each generated photo is compared with the
+  person's other front-facing photos:
+
+  | Photos compared with real front-facing ones | Yaw | Accepted as the same person |
+  |---|---|---|
+  | Real front-facing | | 70% |
+  | Real, turned 40° or more | median 58° | 34% |
+  | Generated, front-facing landmarks | median 4° | 74% |
+  | Generated, most-turned landmarks | median 70° to 75° | 41% to 47% |
+
+  Generated photos compared with other people's photos were accepted 0.03% to 0.13% of the
+  time, against the 0.01% the threshold allows: they resemble strangers a little more than real
+  photos do.
+- **Arms:** each adds 89,680 photos to the 422,091 training photos, 10 for each of 8,693 people
+  and fewer for 379, the same per person in every arm.
+  - **turned-generated:** Vec2Face+ photos from each person's 10 least-turned photos, with
+    turned landmarks. Kept if 6DRepNet reads at least 35° (84% of candidates) and Vec2Face+'s
+    face model gives a cosine of at least 0.5 with the reference (99.8%). Median yaw 67°.
+  - **ordinary-generated:** from the same references, with front-facing or slightly turned
+    landmarks; kept if under 25° (87%). Median yaw 7°. It measures what generated photos add
+    when they aren't turned, including what Vec2Face+'s much larger training data brings.
+  - **turned-real:** real training photos turned at least 40°, repeated. Median yaw 55°. It
+    measures what showing the existing turned photos more often achieves without generating any.
+- **Retraining:** each arm with seeds 0, 1 and 2, otherwise as M4 and M5 trained. Compared on
+  val with the M4 and M5 runs, which added nothing: FNMR in the turn difference 40° and over
+  slice, and over all same-person pairs, at each run's own FAR 1e-4 threshold.
+
+## Changes to M7
+
+- **2026-12-06, before any slice's FNMR was computed:**
+  - Turn cut-offs changed from 10°, 20°, 30°, 45° and 60° to 10°, 20°, 30° and 40°. Once left
+    and right were counted alike, the 60°-and-over slice held 3.0% of pairs against about 9.5%
+    for the other groupings' most extreme slices, which would have favoured pose.
+  - Predictions dropped.
