@@ -15,4 +15,4 @@ for arm in turned-generated ordinary-generated turned-real; do
     done
 done
 
-uv run python -m face_verif_gen.arms gap.split=test out_dir=outputs/m7/arms
+uv run python -m face_verif_gen.arms eval.split=test gap.split=test out_dir=outputs/m7/arms

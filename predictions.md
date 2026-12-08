@@ -531,9 +531,85 @@ whose pairs differ in age. They test whether a fix holds beyond CASIA-WebFace.
     when they aren't turned, including what Vec2Face+'s much larger training data brings.
   - **turned-real:** real training photos turned at least 40°, repeated. Median yaw 55°. It
     measures what showing the existing turned photos more often achieves without generating any.
+    47,287 of the training photos (11%) are turned that far; they belong to 7,370 people. Each
+    person's places are filled from their own turned photos, drawn at random with repeats. The
+    1,702 people with none get photos drawn from everyone's turned photos instead, each keeping
+    its own person's label. 32,871 different photos fill the 89,680 places: each is added 2.7
+    times on average and at most 13 times, on top of its one copy already in training.
 - **Retraining:** each arm with seeds 0, 1 and 2, otherwise as M4 and M5 trained. Compared on
   val with the M4 and M5 runs, which added nothing: FNMR in the turn difference 40° and over
   slice, and over all same-person pairs, at each run's own FAR 1e-4 threshold.
+
+## Result of retraining, on val
+
+`arms.py`, written to `outputs/m7/arms/arms_val.md`. Each run's same-person pairs are scored
+at its own val threshold. An arm's **change** is the mean FNMR of its three runs minus the mean
+of the three M4 and M5 runs (the baseline), in points; its 95% interval comes from 1,000
+resamples of val's 500 people, the same resamples for every arm.
+
+| FNMR, mean of 3 runs | Baseline | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|---|
+| All same-person pairs (86,292) | 35.8% | 35.2% | 35.3% | 38.8% |
+| Turn difference 40° and over (8,467) | 68.8% | 66.4% | 69.1% | 72.7% |
+
+| Change from baseline, points | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|
+| All same-person pairs | −0.6 (−0.8 to −0.4) | −0.5 (−0.8 to −0.3) | +3.0 (+2.7 to +3.3) |
+| Turn difference under 10° | −0.1 (−0.3 to +0.1) | −0.7 (−0.9 to −0.4) | +2.5 (+2.2 to +2.8) |
+| 10° to 20° | −0.5 (−0.8 to −0.2) | −0.8 (−1.1 to −0.5) | +3.1 (+2.7 to +3.5) |
+| 20° to 30° | −0.6 (−1.1 to −0.2) | −0.3 (−0.8 to +0.1) | +3.5 (+3.0 to +4.0) |
+| 30° to 40° | −1.7 (−2.3 to −1.1) | −0.2 (−0.9 to +0.5) | +3.8 (+3.1 to +4.6) |
+| 40° and over | −2.4 (−3.3 to −1.6) | +0.3 (−0.5 to +1.0) | +3.8 (+3.0 to +4.7) |
+
+In every row, the three runs of a group lie within 1.1 points of each other.
+
+## Result on test
+
+`scripts/m7_test.sh`, run once, written to `outputs/m7/arms/arms_test.md`. Test's 1,000 people
+give 18,814 scored photos and 169,946 same-person pairs. Thresholds are val's, as above.
+
+| FNMR, mean of 3 runs | Baseline | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|---|
+| All same-person pairs (169,946) | 34.5% | 33.8% | 33.7% | 37.3% |
+| Turn difference 40° and over (16,673) | 69.4% | 66.5% | 69.3% | 72.8% |
+
+| Change from baseline, points | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|
+| All same-person pairs | −0.7 (−0.9 to −0.5) | −0.7 (−0.9 to −0.6) | +2.8 (+2.6 to +3.0) |
+| Turn difference under 10° | −0.3 (−0.4 to −0.1) | −0.7 (−0.9 to −0.5) | +2.3 (+2.1 to +2.5) |
+| 10° to 20° | −0.5 (−0.7 to −0.2) | −1.0 (−1.2 to −0.7) | +2.9 (+2.7 to +3.2) |
+| 20° to 30° | −0.7 (−1.0 to −0.4) | −0.9 (−1.2 to −0.6) | +3.6 (+3.2 to +4.0) |
+| 30° to 40° | −1.3 (−1.8 to −0.7) | −0.8 (−1.3 to −0.4) | +3.8 (+3.3 to +4.3) |
+| 40° and over | −2.8 (−3.5 to −2.2) | −0.1 (−0.6 to +0.4) | +3.5 (+2.8 to +4.1) |
+
+Outside checks: accuracy, mean of 3 runs, with the lowest and highest run in brackets.
+
+| Accuracy | Baseline | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|---|
+| CPLFW (head turn) | 85.6% [85.5, 85.8] | 86.2% [86.0, 86.4] | 85.7% [85.4, 85.9] | 85.4% [85.0, 85.6] |
+| CFP-FP (head turn) | 95.0% [94.8, 95.1] | 95.2% [95.0, 95.3] | 94.7% [94.2, 95.3] | 94.6% [94.1, 95.2] |
+| CALFW (age) | 92.9% [92.8, 93.0] | 92.8% [92.5, 93.0] | 93.0% [92.9, 93.1] | 92.0% [91.9, 92.1] |
+| AgeDB-30 (age) | 92.7% [92.6, 92.8] | 93.0% [92.5, 93.3] | 93.5% [93.2, 93.6] | 92.3% [92.2, 92.5] |
+
+## Findings
+
+- **Turned generated photos reduce the weakness.** On test, FNMR for turn differences of 40° and
+  over falls from 69.4% to 66.5%, a change of −2.8 points (95% interval −3.5 to −2.2). Val gave
+  −2.4. The change grows with turn difference, from −0.3 under 10° to −2.8 at 40° and over. On
+  CPLFW every turned-generated run scores above every baseline run.
+- **The turn causes the change at 40° and over.** ordinary-generated adds the same number of
+  generated photos of the same people from the same references, and changes FNMR there by −0.1
+  (−0.6 to +0.4). It lowers FNMR for small turn differences instead (−0.7 under 10°), and over
+  all pairs both generated arms give the same −0.7. Between 30° and 40° on test, both arms help
+  (−1.3 and −0.8), so the separation is clear only at 40° and over.
+- **The fix is partial.** On test the weakness's FNMR exceeds the FNMR of all same-person pairs
+  by 34.9 points in the baseline and by 32.7 points with turned-generated.
+- **Repeating real turned photos makes the model worse at every turn difference**, by 2.3 to 3.8
+  points on test, and on both age benchmarks. Each repeated photo is seen about 3.7 times an
+  epoch on average, so the model may fit those photos rather than turned faces in general. This
+  was not tested.
+- Yaw is 6DRepNet's reading, which underestimates large turns ([Tags](#tags)): a profile, truly
+  about 90°, reads as about 61°.
 
 ## Changes to M7
 
@@ -542,3 +618,10 @@ whose pairs differ in age. They test whether a fix holds beyond CASIA-WebFace.
     and right were counted alike, the 60°-and-over slice held 3.0% of pairs against about 9.5%
     for the other groupings' most extreme slices, which would have favoured pose.
   - Predictions dropped.
+- **2026-12-06, before any training photo was generated:**
+  - Generator changed from Arc2Face to Vec2Face+. Vec2Face+ is newer, was built to make
+    face-recognition training sets, and sets pose from a landmark drawing, without the 3D face
+    model Arc2Face needs.
+  - A third arm, turned-real, was added, and each arm is trained with 3 seeds rather than once.
+- **2026-12-08, after the val results and before test was opened:** the comparison was given
+  95% intervals over resampled people (`arms.py`). Test was then run once with it unchanged.

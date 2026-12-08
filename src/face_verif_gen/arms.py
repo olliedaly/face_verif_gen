@@ -7,8 +7,9 @@ people, the same resamples for every arm.
 Baseline: gap.runs. Arms: gap.arms. Each run needs eval-<split>/embeddings_<split>.pt, and the
 split's photos need tags (tags.py). Writes <out_dir>/arms_<split>.md and arms_<split>.json.
 
-  uv run python -m face_verif_gen.arms out_dir=outputs/m7/arms                  # val
-  uv run python -m face_verif_gen.arms gap.split=test out_dir=outputs/m7/arms   # test, once
+  uv run python -m face_verif_gen.arms out_dir=outputs/m7/arms   # val
+  uv run python -m face_verif_gen.arms eval.split=test gap.split=test out_dir=outputs/m7/arms
+                                                                  # test, once
 """
 
 import json
