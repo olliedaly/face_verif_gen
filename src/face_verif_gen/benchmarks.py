@@ -5,10 +5,13 @@ Each file holds image pairs and whether each pair is the same person, scored by 
 InsightFace score them. A sanity check against published numbers only: this project's results
 are TAR at FAR on CASIA's own held-out people.
 
+Each benchmark's mean and its 10 folds' accuracies are written to <out_dir>/benchmarks.json.
+
   uv run python -m face_verif_gen.benchmarks eval.weights=adaface
 """
 
 import io
+import json
 import pickle
 from pathlib import Path
 
@@ -22,7 +25,7 @@ from PIL import Image
 from torch.utils.data import TensorDataset
 
 from face_verif_gen import metrics
-from face_verif_gen.evaluate import load_model
+from face_verif_gen.evaluate import load_model, trained_with
 from face_verif_gen.verify import embed
 
 # AdaFace's published accuracies for its IResNet-18 trained on CASIA-WebFace (their README).
@@ -66,12 +69,19 @@ def load_bin(path: Path) -> tuple[torch.Tensor, np.ndarray]:
     return torch.from_numpy(images).permute(0, 3, 1, 2).contiguous(), np.asarray(same, dtype=bool)
 
 
-def accuracy(model, images: torch.Tensor, same: np.ndarray, device, batch_size=256) -> float:
-    """Mean 10-fold accuracy of a model in eval mode on one benchmark."""
+def fold_accuracies(
+    model, images: torch.Tensor, same: np.ndarray, device, batch_size=256
+) -> np.ndarray:
+    """Each of the 10 folds' accuracy, for a model in eval mode on one benchmark."""
     photos = TensorDataset(images, torch.zeros(len(images)))
     emb = embed(model, photos, range(len(images)), device, batch_size, flip=True)
     cosines = (emb[0::2] * emb[1::2]).sum(1).cpu().numpy()
-    return float(metrics.kfold_accuracy(cosines, same).mean())
+    return metrics.kfold_accuracy(cosines, same)
+
+
+def accuracy(model, images: torch.Tensor, same: np.ndarray, device, batch_size=256) -> float:
+    """Mean 10-fold accuracy of a model in eval mode on one benchmark."""
+    return float(fold_accuracies(model, images, same, device, batch_size).mean())
 
 
 def download(cfg: DictConfig) -> Path:
@@ -89,13 +99,18 @@ def main(cfg: DictConfig) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = load_model(cfg).to(device).eval()
     root = download(cfg)
-    results = {}
+    results, folds = {}, {}
     for name in cfg.eval.benchmarks.names:
         images, same = load_bin(root / f"{name}.bin")
-        results[name] = accuracy(model, images, same, device, cfg.eval.batch_size)
+        folds[name] = fold_accuracies(model, images, same, device, cfg.eval.batch_size)
+        results[name] = float(folds[name].mean())
         published = ADAFACE_R18_CASIA[name]
         print(f"{name:9s} {results[name]:.2%}  (AdaFace R18 published {published:.2%})")
     mean = np.mean(list(results.values()))
+    out = Path(cfg.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    saved = {name: {"accuracy": results[name], "folds": folds[name].tolist()} for name in folds}
+    (out / "benchmarks.json").write_text(json.dumps({"run": trained_with(cfg), **saved}, indent=1))
     print(f"{'average':9s} {mean:.2%}  (published {np.mean(list(ADAFACE_R18_CASIA.values())):.2%})")
     print(
         "AdaFace's published CFP-FP matches its model fed swapped colour channels; see "

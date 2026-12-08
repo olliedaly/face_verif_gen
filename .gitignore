@@ -24,3 +24,6 @@ chats/
 
 # Personal Claude Code settings for this repo (the chat backup hook)
 .claude/settings.local.json
+
+# Personal scratch notebooks, never committed
+notebooks/scratch/
