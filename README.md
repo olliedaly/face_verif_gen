@@ -18,23 +18,26 @@ CASIA-WebFace, and tests them on 1,000 people none of them saw in training.
 **The answer: the loss.** ArcFace forms the cluster on both backbones; softmax forms it on
 neither.
 
-A second part (M7) finds the same-person pairs IResNet-18 ArcFace misses most often, those whose
-head turns differ by 40° or more, and retrains it with generated photos of turned heads. On test
-its miss rate there falls from 69.4% to 66.5%; the same number of generated frontal photos
-changes nothing there ([details](#a-weakness-and-generated-photos-that-fix-part-of-it)).
+A second part (M7) finds the same-person pairs IResNet-18 ArcFace most often fails to match,
+those whose head turns differ by 40° or more, and retrains it with generated photos of turned
+heads. On test, the share of those pairs it fails to match falls from 69.4% to 66.5%; the same
+number of generated photos of near-frontal heads changes nothing there
+([details](#a-weakness-and-generated-photos-that-fix-part-of-it)).
 
 ## Results on test
 
-Test was opened once, after every setting and analysis had been fixed on val. Thresholds are
-chosen on val and applied to test, as a deployed system sets its threshold before meeting its
-users. Each number is the mean of three seeds; a range in brackets is the smallest and largest
+Test was opened once for these twelve models, after every setting and analysis had been fixed on
+val. Thresholds are chosen on val and applied to test, as a deployed system sets its threshold
+before meeting its users. **TAR** is the share of same-person pairs accepted, **FAR** the share
+of different-person pairs accepted, and **FNMR**, the share of same-person pairs rejected, is
+1 − TAR. Each number is the mean of three seeds; a range in brackets is the smallest and largest
 seed.
 
 ![ROC curves on test](docs/img/roc_test.png)
 
-The curves set each threshold on test itself; the table below uses val's thresholds, which let
-through slightly more impostors on test (see "Beyond one FAR"), so its TARs at FAR 1e-5 are a
-little higher than the curves'.
+The curves set each threshold on test itself. The table below uses val's thresholds, which let
+slightly more impostors through on test than their target (1.2 to 1.8 times as many at FAR
+1e-5), so its TARs at FAR 1e-5 are a little higher than the curves'.
 
 | TAR at | FAR 1e-3 | FAR 1e-4 | FAR 1e-5 |
 |---|---|---|---|
@@ -43,11 +46,45 @@ little higher than the curves'.
 | DINOv2, softmax | 61.8% | 46.9% | 34.3% |
 | DINOv2, ArcFace | 71.7% | **58.9%** | 38.3% [30.6%, 44.0%] |
 
-TAR is the share of same-person pairs accepted; FAR the share of different-person pairs
-accepted. ArcFace is ahead at FAR 1e-3 on both backbones, then falls behind at FAR 1e-5: on
-IResNet-18, from 45.0% to 1.7%.
+ArcFace is ahead at FAR 1e-3 on both backbones. At FAR 1e-5, IResNet-18 ArcFace collapses to
+1.7% against softmax's 45.0%; DINOv2 ArcFace stays ahead of softmax (38.3% against 34.3%) but
+varies widely between seeds.
+
+### Two fixes
+
+Neither retrains the model; both change only how a pair's cosine becomes a decision, and both
+are built from training photos.
+
+- **Unsure rule** (Deng et al.): ruin 9,072 training photos, one per training person, by
+  shrinking, blurring or half covering them, and average their embeddings: the model's "can't
+  tell who this is" direction. Flag the 1% of photos closest to it as unreadable, and reject any
+  pair containing one.
+- **Cohort normalisation** (AS-norm, from speaker verification): rescale each pair's cosine by
+  how readily each of its photos matches 18,144 training photos of strangers.
+
+| TAR at FAR 1e-5 | As is | Unsure rule | Cohort normalisation |
+|---|---|---|---|
+| IResNet-18, softmax | 45.0% | 44.4% | 46.8% |
+| IResNet-18, ArcFace | 1.7% | 52.8% | **54.7%** |
+| DINOv2, softmax | 34.3% | 34.2% | 35.2% |
+| DINOv2, ArcFace | 38.3% | 46.9% | 48.0% |
+
+With either fix, ArcFace beats softmax at every FAR on both backbones. The best model at FAR 1e-5
+is IResNet-18 ArcFace with cohort normalisation.
 
 ### The cluster: ArcFace forms it, softmax doesn't
+
+Deng et al. call the cluster UI, for unrecognisable identity. Three measures of it:
+
+- **UI tightness:** how much closer ruining photos pulls photos of different people together:
+  the mean cosine between ruined photos of different people, minus the same for the clean
+  photos.
+- **UI share:** of the different-person pairs at or above the FAR 1e-5 threshold, the share
+  that contains a photo the unsure rule flags as unreadable. With no cluster it would be a few
+  percent by chance.
+- **Lift:** the points of TAR at FAR 1e-5 each fix adds. Here each threshold is set on test
+  itself, so the lifts differ slightly from the differences in the table above, which uses
+  val's thresholds.
 
 | | UI tightness | UI share | Unsure rule lift | Cohort normalisation lift |
 |---|---|---|---|---|
@@ -56,20 +93,12 @@ IResNet-18, from 45.0% to 1.7%.
 | DINOv2, softmax | +0.35 | 0.5% | −0.1 points | +2.7 points |
 | DINOv2, ArcFace | +0.59 | 71% [49%, 94%] | +11.8 [5.2, 22.8] | +12.9 [6.4, 24.0] |
 
-- **UI tightness:** how much closer ruining photos (blurring, shrinking, covering) pulls
-  photos of different people together: the mean cosine between ruined photos of different people,
-  minus the same for the clean photos.
-- **UI share:** of the different-person pairs at or above the FAR 1e-5 threshold, the share
-  that contains a photo the unsure rule flags as unreadable. With no cluster it would be a few
-  percent by chance.
-- **Lift:** the points of TAR at FAR 1e-5 that each fix adds (below).
-
-On IResNet-18, ArcFace's top different-person pairs are made of only about 100 photos, every one
-flagged unreadable, and both photos are flagged in every pair. Softmax's are spread over about
-2,400 photos. Every ArcFace-minus-softmax difference on IResNet-18 counts under the seed rule
-(all nine seed pairings the same sign, and the mean bigger than the gap between seeds), except
-TAR at FAR 1e-4. On DINOv2 the cluster is weaker and varies between seeds: UI tightness and UI
-share count, the fix lifts don't.
+On IResNet-18, ArcFace's different-person pairs at or above the FAR 1e-5 threshold are made of
+only about 100 photos, every one flagged unreadable, and both photos are flagged in every pair.
+Softmax's are spread over about 2,400 photos. Every ArcFace-minus-softmax difference on
+IResNet-18 counts under the seed rule (all nine seed pairings the same sign, and the mean bigger
+than the largest gap between seeds), except TAR at FAR 1e-4. On DINOv2 the cluster is weaker and
+varies between seeds: UI tightness and UI share count, the fix lifts don't.
 
 **What the top pairs look like.** I looked at each combination's 24 highest-scoring
 different-person pairs on val, for one seed each, in a private notebook that isn't committed:
@@ -89,29 +118,6 @@ the loss. An unreadable photo can't get close to its own identity (M4 measured r
 about 89° from theirs), so every unreadable photo is pushed the same way, to the place furthest
 from all identities, and they gather there. Softmax has no margin, so the same point is at 90°,
 which unreadable photos don't pass.
-
-### The fixes
-
-Neither retrains the model; both change only how a pair's cosine becomes a decision, and both
-are built from training photos.
-
-- **Unsure rule** (Deng et al.): ruin 9,072 training photos and average their embeddings, the
-  model's "can't tell who this is" direction. Flag the 1% of photos closest to it, and reject any
-  pair containing one.
-- **Cohort normalisation** (AS-norm, from speaker verification): rescale each pair's cosine by
-  how readily each of its photos matches 18,144 training photos of strangers.
-
-| TAR at FAR 1e-5 | As is | Unsure rule | Cohort normalisation |
-|---|---|---|---|
-| IResNet-18, softmax | 45.0% | 44.4% | 46.8% |
-| IResNet-18, ArcFace | 1.7% | 52.8% | **54.7%** |
-| DINOv2, softmax | 34.3% | 34.2% | 35.2% |
-| DINOv2, ArcFace | 38.3% | 46.9% | 48.0% |
-
-With either fix, ArcFace beats softmax at every FAR on both backbones. The best model at FAR 1e-5
-is IResNet-18 ArcFace with cohort normalisation. This table uses val's thresholds; the lifts in
-the table above set each threshold on test itself, as the 95% intervals do, so they don't equal
-the differences here exactly.
 
 ### Beyond one FAR
 
@@ -149,32 +155,43 @@ Seven further views of the same models (`extras.py`, `robustness.py`):
 
 ## A weakness, and generated photos that fix part of it
 
-M7 asks whether generated training photos can fix a specific weakness. It uses IResNet-18
-ArcFace with cohort normalisation at FAR 1e-4. The **miss rate** (FNMR) is the share of
-same-person pairs the model rejects.
+M7 asks whether generated training photos can fix a specific weakness. It studies IResNet-18
+ArcFace with cohort normalisation, the best combination above, at FAR 1e-4. With cohort
+normalisation its three seeds' FNMR on val agree within 0.2 points, so a change of a few points
+stands out from the differences between seeds. Here FNMR is called the **miss rate**.
 
 **Finding the weakness, on val.** Every val photo was tagged with its head turn (from the
 head-pose model 6DRepNet), sharpness and brightness, none of which depend on the face model.
-Same-person pairs were split into 18 groups by these tags, such as by **turn difference**: how
-much further one photo's head is turned than the other's, left and right counted alike. The rule
-for picking the weakness was fixed before any group's miss rate was computed. It picked turn
+Same-person pairs were then grouped four ways, into 18 groups in all:
+
+- **Turn difference:** how much further one photo's head is turned than the other's, left and
+  right counted alike, cut at 10°, 20°, 30° and 40°.
+- **Sharpness of the blurrier photo, brightness of the darker photo, and brightness of the
+  brighter photo,** each cut at fixed shares of the photos, such as the blurriest 5%.
+
+The rule picks the group whose miss rate rises most above the miss rate of all same-person
+pairs. A group qualifies if it has at least 600 pairs from 50 people, its rise is positive for
+every seed, and it keeps more than half its rise without the pairs containing a photo the unsure
+rule flags. The rule was fixed before any group's miss rate was computed. It picked turn
 differences of 40° or more: a miss rate of 69% against 36% for all pairs. The miss rate rises
-steadily with turn difference, from 26% under 10°.
+steadily with turn difference: 26% under 10°, then 33%, 41%, 51% and 69% at 40° or more.
 
 **The fix.** IResNet-18 ArcFace was retrained with 89,680 photos added to its 422,091 training
-photos, about 10 per training person, three seeds for each kind of added photo:
+photos, about 10 per training person. Three **arms** of the experiment differ only in the photos
+added, and each was trained with three seeds. Head turns are 6DRepNet's readings.
 
 | Added photos | From | Median head turn |
 |---|---|---|
 | Turned generated | [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), from each person's 10 least-turned photos, asked for a turned head | 67° |
 | Ordinary generated | Vec2Face+, from the same photos, asked for a frontal or slightly turned head | 7° |
-| Turned real | The person's own training photos turned 40° or more, repeated | 55° |
+| Turned real | Real training photos turned 40° or more, repeated: each person's own, or other people's for the 1,702 people with none | 55° |
 
 Ordinary generated separates the turn from anything else generated photos bring. Turned real
 tests whether showing the existing turned photos more often is enough.
 
-**Result on test**, the mean of three seeds, each at its own val threshold. The baseline is the
-three IResNet-18 ArcFace runs above, trained without added photos.
+**Result on test**, opened once for M7, after the comparison had been fixed on val. Each number
+is the mean of three seeds, each at its own val threshold. The baseline is the three IResNet-18
+ArcFace runs above, trained without added photos.
 
 | | Baseline | Turned generated | Ordinary generated | Turned real |
 |---|---|---|---|---|
@@ -186,15 +203,20 @@ three IResNet-18 ArcFace runs above, trained without added photos.
   over resampled people −3.5 to −2.2; on val −2.4). Ordinary generated photos change it by −0.1
   (−0.6 to +0.4), so the gain comes from the turn. On CPLFW, a benchmark of cross-pose pairs,
   every turned-generated run scores above every baseline run.
-- **The fix is partial.** Turned pairs are still missed 33 points more often than pairs overall.
-- **Repeating real turned photos makes every group worse**, by 2 to 4 points. Why was not
-  tested.
+- **The fix is partial.** Pairs whose turns differ by 40° or more are still missed 33 points
+  more often than pairs overall.
+- **Repeating real turned photos makes every turn-difference group worse**, by 2 to 4 points.
+  Why was not tested.
 
 Every group, the rule and the full tables are in [predictions.md](predictions.md#m7).
 
 ## Predictions against outcomes
 
-[predictions.md](predictions.md) was committed before any M5 run. Against test:
+[predictions.md](predictions.md) was committed before any M5 run. Two of its measures aren't
+used above. **Culprit overlap** is the share of a run's 450 highest-scoring different-person
+pairs on val that include a photo from the same pairs of a reference run, DINOv2 ArcFace seed 0.
+**Emergence** is UI tightness measured after every training epoch, on 2,000 val photos. The M5
+predictions against test:
 
 | Prediction | Outcome | Held? |
 |---|---|---|
@@ -210,6 +232,9 @@ Every group, the rule and the full tables are in [predictions.md](predictions.md
 
 One measure was changed after seeing val and before test, and the change is logged in
 predictions.md: culprit overlap counts pairs rather than photos.
+
+M7 made no predictions. Its rule for picking the weakness was fixed in predictions.md before any
+group's miss rate was computed, and every later change of plan is logged there.
 
 ## Limits
 
@@ -227,8 +252,8 @@ predictions.md: culprit overlap counts pairs rather than photos.
   spread suggests three may be too few there.
 - **Unreadable photos are stood in for by ruined ones.** The unsure direction and UI tightness
   use photos ruined on purpose; naturally unreadable photos may differ.
-- **The degradations are synthetic.** X6 and X7 blur, shrink, compress and cover photos in
-  code; real captures fail in other ways too.
+- **The degradations are synthetic.** The poor-photo tests blur, shrink, compress and cover
+  photos in code; real captures fail in other ways too.
 - **M7 tries one fix on one model.** One generator, one amount of added photos (about 10 per
   person) and only IResNet-18 ArcFace. Head turn is 6DRepNet's reading, which underestimates
   large turns: a profile, truly about 90°, reads as about 61°.
@@ -257,7 +282,8 @@ predictions.md: culprit overlap counts pairs rather than photos.
   was made from.
 - **Evaluation:** every pair of scored photos; TAR at FAR with 95% intervals from resampling
   people 1,000 times; thresholds from val. Two combinations' difference counts only if all nine
-  pairings of their seeds agree in sign and the mean beats the largest gap between seeds.
+  pairings of their seeds agree in sign and the mean beats the largest gap between seeds. M7
+  instead gives each change a 95% interval from resampling people.
 
 ## Rerun everything
 
@@ -297,11 +323,13 @@ M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_
 next to this repo, with its own environment and weights as its README describes.
 
 Results land in `outputs/m6/<split>/`: `compare/compare_<split>.md` for TAR and the cluster
-metrics, `extras_<split>.md` for X1 to X5 and `robustness_<split>.md` for X6 and X7, each with
-its JSON and figures. Every number is rebuilt from each run's saved embeddings, so a metric can be
-changed and rescored without the models. The results were made on an NVIDIA RTX 5060 Ti 16 GB
-with driver 615.78.08, PyTorch 2.14.1 built for CUDA 13.0, and Python 3.13.15 on Linux; another
-GPU may give slightly different numbers.
+measures, `extras_<split>.md` for the equal error rate, error counts, threshold drift,
+benchmarks and identification, and `robustness_<split>.md` for the poor-photo tests and
+embedding length, each with its JSON and figures. M7's are in `outputs/m7/`: `slices_val.md` for
+the weakness and `arms/arms_<split>.md` for the comparison. Every number is rebuilt from each
+run's saved embeddings, so a metric can be changed and rescored without the models. The results
+were made on an NVIDIA RTX 5060 Ti 16 GB with driver 615.78.08, PyTorch 2.14.1 built for CUDA
+13.0, and Python 3.13.15 on Linux; another GPU may give slightly different numbers.
 
 ## Data
 
