@@ -68,20 +68,27 @@ def threshold_at_far(emb, labels, mean, sd, far: float) -> float:
     return metrics.tar_at_far(edges, edges, far, genuine, impostor)[1]
 
 
-def judge_run(saved: dict, cfg: DictConfig, device: torch.device) -> dict:
-    """One run's verdict on every val same-person pair: rejected and flagged, (P,) bools."""
+def judge_run(saved: dict, cfg: DictConfig, device: torch.device, split: str = "val") -> dict:
+    """One run's verdict on every same-person pair of split: rejected and flagged, (P,) bools.
+    The threshold and the unsure cut-off are set on val, as evaluate.py sets them."""
     changed = [key for key in EMBEDDING_SETTINGS if saved["settings"][key] != cfg.eval[key]]
     if changed:
         raise SystemExit(f"embeddings made with other settings: {', '.join(changed)}")
+    cohort = saved["cohort"].to(device)
+    direction = unsure_direction(saved["train ruined"].to(device))
     val = saved["val"]
     emb, labels = val["emb"].to(device), val["labels"].to(device)
-    mean, sd = cohort_stats(emb, saved["cohort"].to(device), cfg.eval.cohort_k)
+    mean, sd = cohort_stats(emb, cohort, cfg.eval.cohort_k)
     threshold = threshold_at_far(emb, labels, mean, sd, cfg.gap.far)
+    cutoff = unsure_cutoff(emb @ direction, cfg.eval.unsure_share)
+    scored = saved[split]
+    if split != "val":
+        emb, labels = scored["emb"].to(device), scored["labels"].to(device)
+        mean, sd = cohort_stats(emb, cohort, cfg.eval.cohort_k)
     i, j = (torch.as_tensor(x, device=device) for x in same_person_pairs(labels.cpu().numpy()))
-    near = emb @ unsure_direction(saved["train ruined"].to(device))
-    unsure = near >= unsure_cutoff(near, cfg.eval.unsure_share)
+    unsure = emb @ direction >= cutoff
     return {
-        "paths": list(val["paths"]),
+        "paths": list(scored["paths"]),
         "labels": labels.cpu().numpy(),
         "rejected": (pair_scores(emb, mean, sd, i, j) < threshold).cpu().numpy(),
         "flagged": (unsure[i] | unsure[j]).cpu().numpy(),

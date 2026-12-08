@@ -223,7 +223,8 @@ uv run python -m face_verif_gen.compare      # the twelve runs in configs/compar
 bash scripts/m6.sh val
 bash scripts/m6.sh test
 
-# M7: tag the photos, find the weakness on val, build each arm's added photos, retrain
+# M7: tag the photos, find the weakness on val, build each arm's added photos, retrain,
+# compare the arms on val, then once on test
 uv run python -m face_verif_gen.tags out_dir=outputs/m7                  # val
 uv run python -m face_verif_gen.tags gap.split=train out_dir=outputs/m7  # train
 uv run python -m face_verif_gen.slices out_dir=outputs/m7
@@ -231,6 +232,8 @@ uv run python -m face_verif_gen.m7_data gap.step=references out_dir=outputs/m7
 (cd ../vec2face_plus && .venv/bin/python "$OLDPWD/scripts/m7_vec2face.py" "$OLDPWD/data/m7")
 uv run python -m face_verif_gen.m7_data gap.step=select out_dir=outputs/m7
 bash scripts/m7.sh
+uv run python -m face_verif_gen.arms out_dir=outputs/m7/arms
+bash scripts/m7_test.sh
 ```
 
 M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned

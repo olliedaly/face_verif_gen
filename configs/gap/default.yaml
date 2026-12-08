@@ -19,6 +19,20 @@ bright_shares: [75, 90, 95]
 min_pairs: 600
 min_people: 50
 max_unsure_drop: 0.5   # a slice whose rise falls by more than this without flagged pairs is passed over
+# arms.py: each M7 arm's runs (scripts/m7.sh), compared with the runs above
+arms:
+  turned-generated:
+    - outputs/m7/runs/turned-generated-seed0
+    - outputs/m7/runs/turned-generated-seed1
+    - outputs/m7/runs/turned-generated-seed2
+  ordinary-generated:
+    - outputs/m7/runs/ordinary-generated-seed0
+    - outputs/m7/runs/ordinary-generated-seed1
+    - outputs/m7/runs/ordinary-generated-seed2
+  turned-real:
+    - outputs/m7/runs/turned-real-seed0
+    - outputs/m7/runs/turned-real-seed1
+    - outputs/m7/runs/turned-real-seed2
 # m7_data.py: the photos each M7 arm adds to training
 step: references   # references, then (after scripts/m7_vec2face.py) select
 m7_data: data/m7
