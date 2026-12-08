@@ -1,0 +1,12 @@
+# @package _global_
+# M7's retraining: IResNet-18 ArcFace as in M4 and M5, with one arm's photos added to training
+# (m7_data.py): turned-real, turned-generated or ordinary-generated. One folder per run, named
+# after its arm and seed. scripts/m7.sh launches them.
+m7_arm: turned-generated
+data:
+  extra: data/m7/${m7_arm}
+out_dir: outputs/m7/runs/${m7_arm}-seed${seed}
+hydra:
+  sweep:
+    dir: outputs/m7/runs
+    subdir: ${m7_arm}-seed${seed}

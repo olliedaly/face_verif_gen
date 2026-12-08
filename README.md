@@ -18,6 +18,11 @@ CASIA-WebFace, and tests them on 1,000 people none of them saw in training.
 **The answer: the loss.** ArcFace forms the cluster on both backbones; softmax forms it on
 neither.
 
+A second part (M7) finds the same-person pairs IResNet-18 ArcFace misses most often, those whose
+head turns differ by 40° or more, and retrains it with generated photos of turned heads. On test
+its miss rate there falls from 69.4% to 66.5%; the same number of generated frontal photos
+changes nothing there ([details](#a-weakness-and-generated-photos-that-fix-part-of-it)).
+
 ## Results on test
 
 Test was opened once, after every setting and analysis had been fixed on val. Thresholds are
@@ -142,6 +147,51 @@ Seven further views of the same models (`extras.py`, `robustness.py`):
   the worst (1.5 times when shrunk to 8 pixels). The other three barely shrink, except
   IResNet-18 softmax under the grey square (0.68).
 
+## A weakness, and generated photos that fix part of it
+
+M7 asks whether generated training photos can fix a specific weakness. It uses IResNet-18
+ArcFace with cohort normalisation at FAR 1e-4. The **miss rate** (FNMR) is the share of
+same-person pairs the model rejects.
+
+**Finding the weakness, on val.** Every val photo was tagged with its head turn (from the
+head-pose model 6DRepNet), sharpness and brightness, none of which depend on the face model.
+Same-person pairs were split into 18 groups by these tags, such as by **turn difference**: how
+much further one photo's head is turned than the other's, left and right counted alike. The rule
+for picking the weakness was fixed before any group's miss rate was computed. It picked turn
+differences of 40° or more: a miss rate of 69% against 36% for all pairs. The miss rate rises
+steadily with turn difference, from 26% under 10°.
+
+**The fix.** IResNet-18 ArcFace was retrained with 89,680 photos added to its 422,091 training
+photos, about 10 per training person, three seeds for each kind of added photo:
+
+| Added photos | From | Median head turn |
+|---|---|---|
+| Turned generated | [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), from each person's 10 least-turned photos, asked for a turned head | 67° |
+| Ordinary generated | Vec2Face+, from the same photos, asked for a frontal or slightly turned head | 7° |
+| Turned real | The person's own training photos turned 40° or more, repeated | 55° |
+
+Ordinary generated separates the turn from anything else generated photos bring. Turned real
+tests whether showing the existing turned photos more often is enough.
+
+**Result on test**, the mean of three seeds, each at its own val threshold. The baseline is the
+three IResNet-18 ArcFace runs above, trained without added photos.
+
+| | Baseline | Turned generated | Ordinary generated | Turned real |
+|---|---|---|---|---|
+| Miss rate, all same-person pairs | 34.5% | 33.8% | 33.7% | 37.3% |
+| Miss rate, turn difference 40° or more | 69.4% | **66.5%** | 69.3% | 72.8% |
+| CPLFW accuracy | 85.6% | 86.2% | 85.7% | 85.4% |
+
+- **Turned generated photos lower the miss rate on the weakness by 2.8 points** (95% interval
+  over resampled people −3.5 to −2.2; on val −2.4). Ordinary generated photos change it by −0.1
+  (−0.6 to +0.4), so the gain comes from the turn. On CPLFW, a benchmark of cross-pose pairs,
+  every turned-generated run scores above every baseline run.
+- **The fix is partial.** Turned pairs are still missed 33 points more often than pairs overall.
+- **Repeating real turned photos makes every group worse**, by 2 to 4 points. Why was not
+  tested.
+
+Every group, the rule and the full tables are in [predictions.md](predictions.md#m7).
+
 ## Predictions against outcomes
 
 [predictions.md](predictions.md) was committed before any M5 run. Against test:
@@ -179,6 +229,9 @@ predictions.md: culprit overlap counts pairs rather than photos.
   use photos ruined on purpose; naturally unreadable photos may differ.
 - **The degradations are synthetic.** X6 and X7 blur, shrink, compress and cover photos in
   code; real captures fail in other ways too.
+- **M7 tries one fix on one model.** One generator, one amount of added photos (about 10 per
+  person) and only IResNet-18 ArcFace. Head turn is 6DRepNet's reading, which underestimates
+  large turns: a profile, truly about 90°, reads as about 61°.
 - **Why ArcFace clusters is explained, not proven.** The explanation, that ArcFace's margin
   pushes unreadable photos away from every identity at once so they gather in one place, is in
   [The cluster](#the-cluster-arcface-forms-it-softmax-doesnt) above, and in more detail with
@@ -198,6 +251,10 @@ predictions.md: culprit overlap counts pairs rather than photos.
   its settings. The retrained seed 0 runs match i_use_arc_btw's original training logs exactly.
 - **Heads:** softmax (a linear layer, no bias) and ArcFace (s = 64, m = 0.5). Only the
   embedding is kept after training.
+- **M7:** head turn from 6DRepNet's released weights (MIT licence); sharpness is the variance of
+  the Laplacian over the face, brightness its mean grey level. A generated photo was kept only if
+  6DRepNet read the intended turn and Vec2Face+'s own face model still matched it to the photo it
+  was made from.
 - **Evaluation:** every pair of scored photos; TAR at FAR with 95% intervals from resampling
   people 1,000 times; thresholds from val. Two combinations' difference counts only if all nine
   pairings of their seeds agree in sign and the mean beats the largest gap between seeds.
@@ -222,7 +279,22 @@ uv run python -m face_verif_gen.compare      # the twelve runs in configs/compar
 # M6: the extras on val, then everything once on test
 bash scripts/m6.sh val
 bash scripts/m6.sh test
+
+# M7: tag the photos, find the weakness on val, build each arm's added photos, retrain,
+# compare the arms on val, then once on test
+uv run python -m face_verif_gen.tags out_dir=outputs/m7                  # val
+uv run python -m face_verif_gen.tags gap.split=train out_dir=outputs/m7  # train
+uv run python -m face_verif_gen.slices out_dir=outputs/m7
+uv run python -m face_verif_gen.m7_data gap.step=references out_dir=outputs/m7
+(cd ../vec2face_plus && .venv/bin/python "$OLDPWD/scripts/m7_vec2face.py" "$OLDPWD/data/m7")
+uv run python -m face_verif_gen.m7_data gap.step=select out_dir=outputs/m7
+bash scripts/m7.sh
+uv run python -m face_verif_gen.arms out_dir=outputs/m7/arms
+bash scripts/m7_test.sh
 ```
+
+M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned
+next to this repo, with its own environment and weights as its README describes.
 
 Results land in `outputs/m6/<split>/`: `compare/compare_<split>.md` for TAR and the cluster
 metrics, `extras_<split>.md` for X1 to X5 and `robustness_<split>.md` for X6 and X7, each with

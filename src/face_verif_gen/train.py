@@ -10,15 +10,15 @@ import wandb
 from omegaconf import DictConfig, OmegaConf
 from torch import nn
 from torch.optim.lr_scheduler import LambdaLR
-from torch.utils.data import DataLoader, Sampler
+from torch.utils.data import ConcatDataset, DataLoader, Dataset, Sampler
 
 from face_verif_gen import metrics
 from face_verif_gen.cluster import ui_tightness
-from face_verif_gen.data import FaceDataset
+from face_verif_gen.data import ExtraPhotos, FaceDataset
 from face_verif_gen.fixes import ruiner
 from face_verif_gen.heads import build_head, cross_entropy_loss
 from face_verif_gen.model import IResNet, preprocess
-from face_verif_gen.run_meta import run_metadata, seed_everything
+from face_verif_gen.run_meta import file_sha256, run_metadata, seed_everything
 from face_verif_gen.verify import bin_edges, embed, pair_histograms, pick_faces
 
 
@@ -33,6 +33,9 @@ def link_manifest(wb, name: str, sha256: str) -> None:
 def check_inputs(cfg: DictConfig) -> dict:
     """Refuse to start from uncommitted code or unpinned data; return the run's metadata."""
     meta = run_metadata(cfg.data.manifest)
+    if cfg.data.extra:  # which added photos the run trained on
+        meta["extra_labels_sha256"] = file_sha256(f"{cfg.data.extra}_labels.npy")
+        meta["extra_images_sha256"] = file_sha256(f"{cfg.data.extra}_images.npy")
     if meta["git_dirty"] and not cfg.allow_dirty:
         raise SystemExit("Uncommitted changes: commit them or pass allow_dirty=true")
     found, pinned = meta["manifest_sha256"], cfg.data.manifest_sha256
@@ -42,6 +45,25 @@ def check_inputs(cfg: DictConfig) -> dict:
             "rebuild it with prepare_data.py, or update data.manifest_sha256 if the data changed"
         )
     return meta
+
+
+def training_set(cfg: DictConfig) -> tuple[Dataset, int]:
+    """The training photos and how many people they show: CASIA's training split, plus
+    cfg.data.extra's photos if it names any."""
+    train = FaceDataset(
+        cfg.data.manifest,
+        cfg.data.root,
+        cfg.data.split_file,
+        split="train",
+        array=cfg.data.array,
+        people=cfg.data.people,
+    )
+    if not cfg.data.extra:
+        return train, train.num_classes
+    extra = ExtraPhotos(cfg.data.extra)
+    if len(extra) and not 0 <= extra.labels.min() <= extra.labels.max() < train.num_classes:
+        raise SystemExit(f"{cfg.data.extra}: labels outside 0 to {train.num_classes - 1}")
+    return ConcatDataset([train, extra]), train.num_classes
 
 
 def build_optimiser(model, head, cfg: DictConfig) -> torch.optim.Optimizer:
@@ -224,14 +246,7 @@ def run(cfg: DictConfig) -> None:
     link_manifest(wb, f"{cfg.data.artifact}:{cfg.data.artifact_version}", meta["manifest_sha256"])
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    dataset = FaceDataset(
-        cfg.data.manifest,
-        cfg.data.root,
-        cfg.data.split_file,
-        split="train",
-        array=cfg.data.array,
-        people=cfg.data.people,
-    )
+    dataset, num_classes = training_set(cfg)
     # Scored after every epoch, on the same val photos every epoch and run.
     val = FaceDataset(
         cfg.data.manifest, cfg.data.root, cfg.data.split_file, split="val", array=cfg.data.array
@@ -255,7 +270,7 @@ def run(cfg: DictConfig) -> None:
     # Not len(loader): that is shorter when a run resumes part-way through an epoch.
     steps_per_epoch = len(dataset) // cfg.train.batch_size
     model = IResNet().to(device)
-    head = build_head(cfg.head, embed_dim=model.embedding_dim, num_classes=dataset.num_classes)
+    head = build_head(cfg.head, embed_dim=model.embedding_dim, num_classes=num_classes)
     head = head.to(device)
     optimiser = build_optimiser(model, head, cfg.train)
     scheduler = build_schedule(optimiser, cfg.train, steps_per_epoch)

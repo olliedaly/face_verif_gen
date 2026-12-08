@@ -1,0 +1,45 @@
+split: val   # the photos tagged: M7 finds the gap on val only
+tags: outputs/m7/tags_${gap.split}.parquet   # one row per photo
+# 6DRepNet's released weights, trained on 300W-LP (MIT licence), checked against their sha256
+pose_weights: checkpoints/6DRepNet_300W_LP_AFLW2000.pth
+pose_url: https://cloud.ovgu.de/s/Q67RnLDy6JKLRWm/download/6DRepNet_300W_LP_AFLW2000.pth
+pose_sha256: 9bdcd0e072df0d21e92288b40ea1d1b3cf7173c44728ab9c45c4d673f361e018
+batch_size: 256
+num_workers: 4
+# slices.py: the three IResNet-18 ArcFace copies, each with eval-val/embeddings_val.pt
+runs:
+  - outputs/2026-11-25/09-14-23-m4-arcface-seed0
+  - outputs/m5/iresnet18-arcface-seed1
+  - outputs/m5/iresnet18-arcface-seed2
+far: 0.0001
+turn_cuts: [10, 20, 30, 40]   # degrees of turn difference, left and right alike
+sharpness_shares: [5, 10, 25, 50]   # % of scored photos below each cut-off
+dark_shares: [5, 10, 25]
+bright_shares: [75, 90, 95]
+min_pairs: 600
+min_people: 50
+max_unsure_drop: 0.5   # a slice whose rise falls by more than this without flagged pairs is passed over
+# arms.py: each M7 arm's runs (scripts/m7.sh), compared with the runs above
+arms:
+  turned-generated:
+    - outputs/m7/runs/turned-generated-seed0
+    - outputs/m7/runs/turned-generated-seed1
+    - outputs/m7/runs/turned-generated-seed2
+  ordinary-generated:
+    - outputs/m7/runs/ordinary-generated-seed0
+    - outputs/m7/runs/ordinary-generated-seed1
+    - outputs/m7/runs/ordinary-generated-seed2
+  turned-real:
+    - outputs/m7/runs/turned-real-seed0
+    - outputs/m7/runs/turned-real-seed1
+    - outputs/m7/runs/turned-real-seed2
+# m7_data.py: the photos each M7 arm adds to training
+step: references   # references, then (after scripts/m7_vec2face.py) select
+m7_data: data/m7
+train_tags: outputs/m7/tags_train.parquet
+per_person: 10   # photos added per training person, in every arm
+min_turn: 35   # a turned-generated photo must read at least this yaw
+max_ordinary: 25   # an ordinary-generated photo must read under this yaw
+min_identity: 0.5   # cosine to its reference photo, by the generator's own face model
+turned_min_yaw: 40   # turned-real draws from real photos turned at least this far
+seed: 0

@@ -94,3 +94,20 @@ class FaceDataset(Dataset):
                 raise OSError(f"short read of row {self.rows[i]} from {self.array}")
         image = torch.frombuffer(pixels, dtype=torch.uint8).reshape(self.image_shape)
         return image, int(self.labels[i])
+
+
+class ExtraPhotos(Dataset):
+    """Photos added to the training split, such as generated ones: <stem>_images.npy, uint8
+    (N, 3, 112, 112), and <stem>_labels.npy, each photo's training label."""
+
+    def __init__(self, stem: str | Path):
+        self.images = np.load(f"{stem}_images.npy", mmap_mode="r")
+        self.labels = np.load(f"{stem}_labels.npy")
+        if len(self.images) != len(self.labels):
+            raise ValueError(f"{stem}: {len(self.images)} images but {len(self.labels)} labels")
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+    def __getitem__(self, i: int) -> tuple[torch.Tensor, int]:
+        return torch.from_numpy(np.array(self.images[i])), int(self.labels[i])
