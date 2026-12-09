@@ -609,7 +609,38 @@ Outside checks: accuracy, mean of 3 runs, with the lowest and highest run in bra
   epoch on average, so the model may fit those photos rather than turned faces in general. This
   was not tested.
 - Yaw is 6DRepNet's reading, which underestimates large turns ([Tags](#tags)): a profile, truly
-  about 90°, reads as about 61°.
+  about 90°, reads as about 61°. About 1% of its readings are wrong
+  ([Mirror check](#mirror-check-after-test)).
+
+## Mirror check, after test
+
+Made on 2026-12-09, after a random sample of val photos showed one read as yaw −1°, pitch −25°,
+roll +30°. Aligned photos have level eyes, so roll should be near 0.
+
+Each val photo was mirrored left to right and read again. A correct reading of the mirror has the
+same pitch and the opposite yaw and roll. The **mirror error** is |yaw of the mirror + yaw of the
+original|. Over all 23,062 val photos its median is 0.7° and its 99th percentile 9.6°; the photo
+above has 55.7°.
+
+88 of the 9,492 scored photos have a mirror error above 10°. They are in 1,563 of the 86,292
+same-person pairs (1.8%) and in 501 of the 8,467 pairs whose turns differ by 40° or more (5.9%).
+
+| FNMR on val, mean of 3 runs | Baseline | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|---|
+| All same-person pairs (86,292) | 35.8% | 35.2% | 35.3% | 38.8% |
+| All, without those pairs (84,729) | 34.9% | 34.3% | 34.3% | 37.9% |
+| Turn difference 40° and over (8,467) | 68.8% | 66.4% | 69.1% | 72.7% |
+| 40° and over, without those pairs (7,966) | 67.3% | 64.7% | 67.5% | 71.2% |
+
+| Change from baseline at 40° and over, points | turned-generated | ordinary-generated | turned-real |
+|---|---|---|---|
+| All pairs | −2.4 | +0.3 | +3.8 |
+| Without those pairs | −2.6 | +0.3 | +3.9 |
+
+Leaving those pairs out lowers every group's FNMR by about 1 point over all pairs and by 1.5 to 1.7
+points at 40° and over. Each arm's change at 40° and over moves by 0.14 points or less, and the gap
+between the 40°-and-over pairs and all pairs in the baseline goes from 33.0 to 32.4 points. The
+check was made on val only; test was not scored again.
 
 ## Changes to M7
 

@@ -319,8 +319,13 @@ group's FNMR was computed, and every later change of plan is logged there.
 - **Synthetic degradations:** the degraded-photo tests blur, shrink, compress and cover photos in
   code. Real captures fail in other ways too.
 - **M7 tries one fix on one model:** one generator, one amount of added photos (about 10 per
-  person) and only IResNet-18 ArcFace. Head turn is 6DRepNet's reading, which underestimates large
-  turns: a profile, truly about 90°, reads as about 61°.
+  person) and only IResNet-18 ArcFace.
+- **Head turn is 6DRepNet's reading:** it underestimates large turns (a profile, truly about 90°,
+  reads as about 61°), and some readings are wrong. A photo mirrored left to right should read the
+  same turn in the opposite direction. For 88 of the 9,492 scored val photos, the mirror's reading
+  is more than 10° from that. With the same-person pairs that contain one of these photos left
+  out, each arm's difference from the baseline in FNMR at turn differences of 40° or more moves by
+  at most 0.2 points on val ([Mirror check](predictions.md#mirror-check-after-test)).
 - **The mechanism is untested:** the mechanism in
   [ArcFace vs softmax loss](#arcface-vs-softmax-loss) fits M4's angle measurements, but no
   experiment here isolates it, such as ArcFace loss with the margin set to 0.
