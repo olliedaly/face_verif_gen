@@ -41,6 +41,7 @@ from face_verif_gen.fixes import (
     unsure_rule,
 )
 from face_verif_gen.model import DINOv2Face, IResNet, load_adaface
+from face_verif_gen.onnx_model import OnnxModel, run_info
 from face_verif_gen.verify import (
     bin_edges,
     cosine,
@@ -66,9 +67,12 @@ EMBEDDING_SETTINGS = (
 
 def load_model(cfg: DictConfig) -> torch.nn.Module:
     """The model cfg.eval.weights names: a checkpoint or model.pt from train.py, a checkpoint
-    from i_use_arc_btw's train.py (DINOv2), or adaface."""
+    from i_use_arc_btw's train.py (DINOv2), adaface, or an .onnx file from edge.py, which runs on
+    the CPU whatever device the model is moved to."""
     if cfg.eval.weights == "adaface":
         return load_adaface(cfg.eval.adaface_checkpoint)
+    if str(cfg.eval.weights).endswith(".onnx"):
+        return OnnxModel(cfg.eval.weights)
     checkpoint = torch.load(cfg.eval.weights, map_location="cpu")
     if "embedder" in checkpoint:  # i_use_arc_btw's
         model = DINOv2Face()
@@ -80,9 +84,12 @@ def load_model(cfg: DictConfig) -> torch.nn.Module:
 
 
 def trained_with(cfg: DictConfig) -> dict:
-    """The backbone, head and seed of the run that made cfg.eval.weights; None where unknown."""
+    """The backbone, head and seed of the run that made cfg.eval.weights; None where unknown.
+    An .onnx file's also has its precision, such as int8."""
     if cfg.eval.weights == "adaface":
         return {"model": "iresnet18", "head": "adaface", "seed": None}
+    if str(cfg.eval.weights).endswith(".onnx"):
+        return run_info(cfg.eval.weights)
     checkpoint = torch.load(cfg.eval.weights, map_location="cpu", mmap=True)
     if "embedder" in checkpoint:  # i_use_arc_btw's, whose seed was always 0 before M5
         args = checkpoint["args"]

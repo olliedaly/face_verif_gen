@@ -6,6 +6,7 @@ defaults:
   - eval: default
   - compare: m5
   - gap: default
+  - edge: default
   - _self_
   # After _self_, so a milestone's settings (e.g. experiment=m5) override this file's.
   - experiment: null

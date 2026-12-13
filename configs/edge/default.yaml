@@ -1,0 +1,30 @@
+# edge.py: export to ONNX, quantise to int8 with ONNX Runtime, time on the CPU
+calibration_photos: 1024   # training photos each layer's int8 input range is set from
+calibration_seed: 0
+batch: 16   # calibration photos per batch
+calibration_stride: 2   # batches calibrated at once: Percentile keeps 35.5 MB of outputs a photo
+method: Percentile   # a range spans the 0.001st to 99.999th percentile of the values seen; or MinMax
+per_channel: true   # a step size for each output channel's weights, not one per layer
+keep_fp32: []   # operations left in fp32, named as edge.layers names them, e.g. output.3
+check_photos: 256   # other training photos fp32.onnx is checked against PyTorch on
+max_export_difference: 1e-4
+threads: [1, 6]   # CPU threads per call: one core, and every physical core of a Ryzen 5 7600
+latency_runs: 500
+latency_warmup: 50
+# edge_compare.py and scripts/m8.sh: the runs quantised, each with eval-<split>/ and benchmarks/,
+# and their int8 results in <run>/<folder>/
+folder: edge
+runs:
+  - outputs/2026-11-25/09-14-23-m4-arcface-seed0
+  - outputs/m5/iresnet18-arcface-seed1
+  - outputs/m5/iresnet18-arcface-seed2
+# edge_sensitivity.py: which operations lose most to int8, on training photos only
+sensitivity_photos: 512   # training photos outside calibration and check, each also ruined
+sensitivity_seed: 1
+sensitivity_keep: 10   # operations kept in fp32 one by one, most sensitive first
+sensitivity_latency_runs: 200
+sensitivity_step: rank   # rank: each operation alone, then the top k kept; sets: the sets below
+sensitivity_sets:   # name: operations kept in fp32
+  first block's BatchNorm: [body.0.bn1]
+  every standalone BatchNorm: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0]
+  every standalone BatchNorm and stem.0: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0, stem.0]
