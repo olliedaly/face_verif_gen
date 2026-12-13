@@ -11,8 +11,9 @@ photos move most.
      cfg.edge.sensitivity_keep, ranked by their movement alone averaged over the runs. Each
      model's file size and its latency on one thread are measured too.
 These two are written to <out_dir>/sensitivity.md and sensitivity.json. With
-edge.sensitivity_step=sets instead, every operation is quantised except each set of operations
-in cfg.edge.sensitivity_sets, measured the same way, and written to <out_dir>/sets.md and
+edge.sensitivity_step=sets instead, every operation is quantised except as each entry of
+cfg.edge.sensitivity_sets says (fp32: operations kept in fp32; int16_inputs: operations that
+read their input as 16-bit integers), measured the same way, and written to <out_dir>/sets.md and
 sets.json.
 
 Needs each run's edge/fp32.onnx and edge/ranges.json, written by edge.py.
@@ -97,8 +98,8 @@ def score(per_run: list[dict]) -> float:
 def measure(
     prepared: Path, ranges: Path, ec: DictConfig, images: dict, reference: dict, **which
 ) -> dict:
-    """Movement of a partly quantised model (which: quantise's keep_fp32 or only), and, with
-    keep_fp32, its size and latency on one thread."""
+    """Movement of a partly quantised model (which: quantise's keep_fp32, only or
+    int16_inputs), and, with keep_fp32, its size and latency on one thread."""
     with tempfile.TemporaryDirectory() as tmp:
         variant = Path(tmp) / "variant.onnx"
         quantise(prepared, variant, ec, ranges, **which)
@@ -135,13 +136,15 @@ def run(cfg: DictConfig) -> dict:
 
         results = {"runs": runs, "photos": len(chosen)}
         if ec.sensitivity_step == "sets":
-            results["sets"] = {
-                name: {
-                    "fp32": list(keep),
-                    "per run": [measured(r, keep_fp32=list(keep)) for r in runs],
+            results["sets"] = {}
+            for name, change in {"none (all int8)": {}, **ec.sensitivity_sets}.items():
+                fp32 = list(change.get("fp32", []))
+                int16 = list(change.get("int16_inputs", []))
+                results["sets"][name] = {
+                    "fp32": fp32,
+                    "int16 inputs": int16,
+                    "per run": [measured(r, keep_fp32=fp32, int16_inputs=int16) for r in runs],
                 }
-                for name, keep in {"none (all int8)": [], **ec.sensitivity_sets}.items()
-            }
             text, stem = sets_report(results), "sets"
         else:
             names = list(layers(model))
@@ -231,15 +234,17 @@ def report(results: dict) -> str:
 
 def sets_report(results: dict) -> str:
     lines = [
-        "# Sets of operations kept in fp32, on training photos",
+        "# Changes from all int8, on training photos",
         "",
-        f"Every operation quantised except the set. Movement: 1 - the cosine between a photo's "
+        "Every operation quantised to int8 except as the change says: kept in fp32, or reading "
+        "its input as 16-bit integers (any other reader of that input gets an 8-bit copy). "
+        f"Movement: 1 - the cosine between a photo's "
         f"fp32 embedding and its embedding from the partly quantised model, over "
         f"{results['photos']} training photos and the same photos ruined; the mean over photos, "
         f"then over {len(results['runs'])} runs. Latency: milliseconds to embed one photo on one "
         "thread, median.",
         "",
-        "| Kept in fp32 | Movement, clean | Movement, ruined | Size | Latency |",
+        "| Change | Movement, clean | Movement, ruined | Size | Latency |",
         "|---|---|---|---|---|",
     ]
     for name, row in results["sets"].items():

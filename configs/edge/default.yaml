@@ -6,6 +6,7 @@ calibration_stride: 2   # batches calibrated at once: Percentile keeps 35.5 MB o
 method: Percentile   # a range spans the 0.001st to 99.999th percentile of the values seen; or MinMax
 per_channel: true   # a step size for each output channel's weights, not one per layer
 keep_fp32: []   # operations left in fp32, named as edge.layers names them, e.g. output.3
+int16_inputs: []   # operations that read their input as 16-bit integers, e.g. body.0.bn1
 check_photos: 256   # other training photos fp32.onnx is checked against PyTorch on
 max_export_difference: 1e-4
 threads: [1, 6]   # CPU threads per call: one core, and every physical core of a Ryzen 5 7600
@@ -24,7 +25,9 @@ sensitivity_seed: 1
 sensitivity_keep: 10   # operations kept in fp32 one by one, most sensitive first
 sensitivity_latency_runs: 200
 sensitivity_step: rank   # rank: each operation alone, then the top k kept; sets: the sets below
-sensitivity_sets:   # name: operations kept in fp32
-  first block's BatchNorm: [body.0.bn1]
-  every standalone BatchNorm: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0]
-  every standalone BatchNorm and stem.0: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0, stem.0]
+sensitivity_sets:   # name: fp32: operations kept in fp32; int16_inputs: operations reading 16 bits
+  first block's BatchNorm in fp32: {fp32: [body.0.bn1]}
+  every standalone BatchNorm in fp32: {fp32: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0]}
+  every standalone BatchNorm and stem.0 in fp32: {fp32: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0, stem.0]}
+  first block's BatchNorm reads 16 bits: {int16_inputs: [body.0.bn1]}
+  first block's BatchNorm and shortcut read 16 bits: {int16_inputs: [body.0.bn1, body.0.maxpool]}

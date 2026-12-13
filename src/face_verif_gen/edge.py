@@ -5,7 +5,8 @@ Writes to out_dir:
   fp32.onnx: the model as trained, in ONNX, checked against PyTorch on training photos;
   int8.onnx: the same model with its weights and the inputs and outputs of each operation stored
     as 8-bit integers (static post-training quantisation), except the operations named in
-    cfg.edge.keep_fp32, which stay fp32;
+    cfg.edge.keep_fp32, which stay fp32, and the inputs the operations in cfg.edge.int16_inputs
+    read, stored as 16-bit integers;
   ranges.json: each tensor's int8 range, set from the values it takes on
     cfg.edge.calibration_photos training photos;
   edge.json: each file's size, and its time to embed one photo on this CPU.
@@ -141,6 +142,7 @@ def quantise(
     reader: CalibrationPhotos | None = None,
     keep_fp32: Sequence[str] = (),
     only: Sequence[str] | None = None,
+    int16_inputs: Sequence[str] = (),
 ) -> None:
     """prepare's output as int8 in QDQ form: each quantised operation's inputs and outputs pass
     through a QuantizeLinear and a DequantizeLinear, which ONNX Runtime fuses into integer kernels
@@ -150,6 +152,11 @@ def quantise(
     reader's photos and saved there first.
     keep_fp32: operations, named as layers() names them, left in fp32.
     only: if given, the only operations quantised.
+    int16_inputs: operations that read their input as 16-bit integers: 65,536 levels over the
+      same range instead of 256, so steps 256 times finer. The input is stored in 16 bits, and
+      any other operation reading it gets an 8-bit copy, so only the named ones change. ONNX has
+      no 16-bit QuantizeLinear before opset 21, so ONNX Runtime then raises the whole model to
+      opset 21.
     """
     if not ranges.exists():
         if reader is None:
@@ -158,10 +165,12 @@ def quantise(
             raise ValueError(
                 f"{len(reader)} batches don't divide into strides of {ec.calibration_stride}"
             )
-    names = layers(onnx.load(str(prepared), load_external_data=False))
-    unknown = (set(keep_fp32) | set(only or ())) - set(names)
+    model = onnx.load(str(prepared), load_external_data=False)
+    names = layers(model)
+    unknown = (set(keep_fp32) | set(only or ()) | set(int16_inputs)) - set(names)
     if unknown:
         raise ValueError(f"no operations named {sorted(unknown)}")
+    overrides = sixteen_bit_inputs(model, [names[n] for n in int16_inputs])
     quantize_static(
         str(prepared),
         str(int8),
@@ -179,12 +188,36 @@ def quantise(
             # finds none, and gives all channels' scales one step size; they're on axis 0.
             "QDQOpTypePerChannelSupportToAxis": {"BatchNormalization": 0},
             "CalibStridedMinMax": ec.calibration_stride,
+            "TensorQuantOverrides": overrides,
         },
     )
     info = {**run_info(prepared), "precision": "int8"}
     if keep_fp32:
         info["fp32 layers"] = list(keep_fp32)
+    if int16_inputs:
+        info["int16 inputs"] = list(int16_inputs)
     set_run_info(int8, info)
+
+
+def sixteen_bit_inputs(model: onnx.ModelProto, nodes: Sequence[str]) -> dict[str, list[dict]]:
+    """ONNX Runtime's TensorQuantOverrides storing the first input of each of nodes (node names)
+    in 16 bits, converted to 8 bits for every other node that reads it."""
+    readers: dict[str, set[str]] = {}
+    for node in model.graph.node:
+        for tensor in node.input:
+            readers.setdefault(tensor, set()).add(node.name)
+    by_tensor: dict[str, set[str]] = {}
+    for node in model.graph.node:
+        if node.name in nodes:
+            by_tensor.setdefault(node.input[0], set()).add(node.name)
+    overrides = {}
+    for tensor, wide in by_tensor.items():
+        override = {"quant_type": QuantType.QInt16}
+        narrow = readers[tensor] - wide
+        if narrow:
+            override["convert"] = {"quant_type": QuantType.QInt8, "recv_nodes": narrow}
+        overrides[tensor] = [override]
+    return overrides
 
 
 def latency(path: Path, threads: int, runs: int, warmup: int) -> dict:
@@ -232,7 +265,9 @@ def run(cfg: DictConfig) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         prepared = Path(tmp) / "prepared.onnx"
         prepare(files["fp32"], prepared)
-        quantise(prepared, files["int8"], ec, ranges, reader, ec.keep_fp32)
+        quantise(
+            prepared, files["int8"], ec, ranges, reader, ec.keep_fp32, int16_inputs=ec.int16_inputs
+        )
 
     results = {
         "run": info,

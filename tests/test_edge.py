@@ -191,6 +191,31 @@ def test_keep_fp32_and_only(files, tmp_path):
         quantise(out / "prepared.onnx", alone, EDGE, out / "ranges.json", keep_fp32=["body.9"])
 
 
+def test_int16_inputs(files, tmp_path):
+    """int16_inputs: the named operation reads its input in 16 bits, and the input's other reader
+    (the shortcut) an 8-bit copy; naming both gives both 16 bits. Nothing else leaves 8 bits."""
+    out = files[0].parent
+    names = layers(onnx.load(str(out / "prepared.onnx")))
+    int8, int16 = onnx.TensorProto.INT8, onnx.TensorProto.INT16
+    for wide in (["body.0.bn1"], ["body.0.bn1", "body.0.maxpool"]):
+        path = tmp_path / "int16.onnx"
+        quantise(out / "prepared.onnx", path, EDGE, out / "ranges.json", int16_inputs=wide)
+        model = onnx.load(str(path))
+        types = {i.name: i.data_type for i in model.graph.initializer}
+        width = {  # each dequantised tensor: the integer type it was stored as
+            n.output[0]: types[n.input[2]]
+            for n in model.graph.node
+            if n.op_type == "DequantizeLinear"
+        }
+        nodes = {n.name: n for n in model.graph.node}
+        reads = {op: width[nodes[names[op]].input[0]] for op in ("body.0.bn1", "body.0.maxpool")}
+        assert reads == {op: int16 if op in wide else int8 for op in reads}
+        stored = [types[n.input[2]] for n in model.graph.node if n.op_type == "QuantizeLinear"]
+        # 16 bits: the stem output, and with the shortcut reading it, the shortcut's output too
+        assert stored.count(int16) == len(wide)
+        assert run_info(path) == {**INFO, "precision": "int8", "int16 inputs": wide}
+
+
 def test_costs_by_hand(files):
     """Multiply-adds for one photo: output height x width x the weights each output reads."""
     from face_verif_gen.edge_sensitivity import costs

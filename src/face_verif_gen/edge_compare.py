@@ -125,12 +125,19 @@ def mean_and_range(values: list[float], scale: float = 100, places: int = 1) -> 
 
 def report(results: dict, benchmarks: list[str]) -> str:
     split, n = results["split"], len(results["runs"])
-    kept = results["edge"][0]["settings"].get("keep_fp32") or []
+    settings = results["edge"][0]["settings"]
+    kept, wide = settings.get("keep_fp32") or [], settings.get("int16_inputs") or []
+    changes = [f"{', '.join(kept)} kept in fp32"] if kept else []
+    if wide:
+        changes.append(
+            f"{', '.join(wide)} reading its input as 16-bit integers "
+            "(its input's other readers get an 8-bit copy)"
+        )
     lines = [
         f"# int8 against fp32 on {split}",
         "",
         f"int8: each run's {results['folder']}/int8.onnx, with "
-        + (f"{', '.join(kept)} kept in fp32." if kept else "every operation quantised."),
+        + ("; ".join(changes) + "." if changes else "every operation quantised."),
         f"Each number is the mean of {n} runs, then the lowest and highest run in brackets.",
         "",
         "## FNMR",
