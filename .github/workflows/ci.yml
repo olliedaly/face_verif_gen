@@ -13,4 +13,4 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pre-commit run --all-files
-      - run: uv run pytest -m "not gpu"
+      - run: uv run pytest -rs -m "not gpu"

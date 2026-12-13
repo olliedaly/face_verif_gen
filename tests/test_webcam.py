@@ -31,13 +31,28 @@ DETECTOR = REPO / PC.detector_cache / PC.detector_member
 TEMPLATE = REPO / PC.detector_cache / "template.json"
 LFW = REPO / CFG.eval.benchmarks.root / "lfw.bin"
 HAVE_MODELS = all(path.exists() for pair in FILES.values() for path in pair) and DETECTOR.exists()
+ISOLATE = ["unshare", "--user", "--map-current-user", "--net"]
 
 
-@pytest.mark.skipif(not shutil.which("unshare"), reason="needs unshare")
+def namespace_refusal() -> str:
+    """Why an ordinary user can't make a network namespace here, or "" if they can. Some systems
+    forbid it, such as GitHub's Ubuntu runners; there webcam.sh stops before webcam.py starts."""
+    if not shutil.which("unshare"):
+        return "unshare isn't installed"
+    probe = subprocess.run([*ISOLATE, "true"], capture_output=True, text=True)
+    if probe.returncode == 0:
+        return ""
+    return probe.stderr.strip() or f"unshare exited with {probe.returncode}"
+
+
+REFUSAL = namespace_refusal()
+
+
+@pytest.mark.skipif(bool(REFUSAL), reason=f"can't make a network namespace: {REFUSAL}")
 def test_a_new_network_namespace_has_no_network_devices():
     code = "from face_verif_gen.webcam import network_devices; print(network_devices())"
     found = subprocess.run(
-        ["unshare", "--user", "--map-current-user", "--net", sys.executable, "-c", code],
+        [*ISOLATE, sys.executable, "-c", code],
         capture_output=True,
         text=True,
         check=True,
