@@ -1,5 +1,5 @@
 # face_verif_gen
-## Face verification trained from scratch, tested for failure modes, and improved with generated data.
+## Face verification trained from scratch, tested for failure modes, improved with generated data, and quantised to 8-bit integers.
 
 A face verification model decides whether two photos show the same person. It turns each photo
 into a list of numbers, its **embedding**, and accepts the pair when the cosine similarity of the
@@ -46,11 +46,17 @@ Both backbones form the cluster when trained with ArcFace loss, DINOv2 more weak
 consistently across seeds than IResNet-18. Neither forms it when trained with softmax loss. So the
 cluster comes from the ArcFace loss, not from DINOv2's pretraining.
 
-M7, the last of the project's seven milestones, finds that IResNet-18 ArcFace most often rejects
-same-person pairs whose head turns differ by 40° or more, and retrains it with generated photos of
-turned heads added to its training photos. On test, the share of those pairs it rejects falls from
-69.4% to 66.5%. The same number of generated photos of heads facing the camera changes that share
-by 0.1 points ([details](#a-weakness-and-generated-photos-that-fix-part-of-it)).
+M7, the seventh of the project's eight milestones, finds that IResNet-18 ArcFace most often
+rejects same-person pairs whose head turns differ by 40° or more, and retrains it with generated
+photos of turned heads added to its training photos. On test, the share of those pairs it rejects
+falls from 69.4% to 66.5%. The same number of generated photos of heads facing the camera changes
+that share by 0.1 points ([details](#a-weakness-and-generated-photos-that-fix-part-of-it)).
+
+M8 stores IResNet-18 ArcFace's numbers as 8-bit integers instead of 32-bit floating-point numbers,
+for small devices. The file shrinks from 96.2 MB to 24.2 MB, and embedding one photo on one CPU
+thread takes 18.4 ms instead of about 41 ms. With the input of one operation kept at 16 bits, the
+share of same-person pairs rejected at FAR 1e-4 on test rises by 0.18 points, from 34.5%; with
+every operation at 8 bits it rises by 0.44 points ([details](#quantisation-to-8-bit-integers)).
 
 ## Results on test
 
@@ -272,6 +278,129 @@ IResNet-18 ArcFace models of the main comparison, trained without added photos.
 
 Every group, the rule and the full tables are in [predictions.md](predictions.md#m7).
 
+## Quantisation to 8-bit integers
+
+M8 asks how much verification worsens when IResNet-18 ArcFace is made smaller and faster for
+devices such as phones, without retraining it. As trained, the model stores its weights, and the
+values passed from one operation to the next, its **activations**, as 32-bit floating-point
+numbers (**fp32**). **Int8 quantisation** stores each as an 8-bit integer, which picks one of 256
+evenly spaced levels a fixed **step** apart: a value is rounded to the nearest level, and a value
+beyond the outermost levels is clipped to them. The file is then a quarter of the size, and a processor with 8-bit
+integer instructions computes with it faster.
+
+Each of the three IResNet-18 ArcFace seeds was exported to ONNX, a standard file format for models,
+then quantised and run with ONNX Runtime 1.32, Microsoft's library for running ONNX files, on a
+Ryzen 5 7600 CPU. Activations come in **channels**, one grid of values per feature an operation
+computes. Each output channel of a weight has its own step. Each activation has one step for all
+its channels, set so that its range covers all but the lowest and highest 0.001% of the values it
+took on 1,024 training photos. Models are scored with cohort normalisation, as in M7, and each
+version's thresholds are set on its own val scores.
+
+IResNet-18 starts with a convolution and a PReLU, the **stem**, followed by eight **residual
+blocks**, body.0 to body.7. Each block passes its input through BatchNorms and convolutions and
+adds the result to the input, which reaches the addition along the block's **shortcut**. A
+**BatchNorm** subtracts a fixed mean from each channel and multiplies it by a fixed factor: a
+learned scale divided by the channel's standard deviation in training, so a channel that barely
+varied gets a large factor. A **PReLU** keeps positive values and multiplies negative ones by a
+slope learned for each channel. An operation is named by its place, such as body.0.bn1, the first
+BatchNorm of the first block.
+
+### The most sensitive operation
+
+Quantising every operation makes the file 4.0 times smaller, 96.2 MB to 24.3 MB, and embedding
+one photo on one CPU thread 2.3 times faster, 41.3 ms to 17.9 ms. On test, FNMR rises by 0.31
+points at FAR 1e-3, 0.44 at FAR 1e-4 and 0.61 at FAR 1e-5.
+
+To find which operations cause the rise, each operation was quantised on its own, with every other
+one left in fp32, and run on 512 training photos and on the same photos ruined as for the unsure
+rule. **Movement** is 1 minus the cosine between a photo's fp32 embedding and its embedding from
+the partly quantised model, averaged over photos and then seeds. With every operation quantised,
+movement on clean photos is 5.2e-3. With only body.0.bn1 quantised it is 3.1e-3; the next largest,
+from the stem's convolution alone, is 0.56e-3.
+
+In seed 0, the stem's 64 output channels, which body.0.bn1 reads, share one step of 0.154, because
+some channels reach ±20. Channel 34 sits near −0.76 before the PReLU, whose slope for it is −0.06,
+so it reaches body.0.bn1 at about 0.046, with a standard deviation of 0.006. That is less than half
+a step, so int8 rounds it to 0. Because the channel barely varies, body.0.bn1 multiplies it by
+64.6, so the rounding shifts that channel of body.0.bn1's output by 64.6 × 0.046 ≈ 3.0 at every
+pixel of every photo. Across the three seeds, a channel's factor in body.0.bn1 rises as its
+standard deviation falls: the correlation between their logarithms is −0.84 to −0.90.
+
+### Fixes, compared on training photos
+
+Two methods from [Nagel et al. (ICCV 2019)](https://arxiv.org/abs/1906.04721) were checked first
+and not built. Cross-layer equalisation multiplies a channel by a factor before an operation and
+divides by it after, so that the channel spans more steps. Here the stem's output reaches later
+operations both through body.0.bn1 and along the shortcuts of body.0 and body.1, so the factor can
+only be undone at body.2, and the ranges of the activations along the way allow channel 34 at most
+1.6 times, which leaves it under half a step. Bias correction adds back each channel's average
+rounding error. Simulated on body.0.bn1's output, it removes 88% of the squared error for seed 0
+but only 14% and 18% for seeds 1 and 2, whose errors vary from pixel to pixel rather than shifting
+a channel by a constant.
+
+The fixes built were compared on the same 512 training photos, so the choice was made without
+val. Storing an activation in 16 bits gives 65,536 levels over the same range, steps 256 times
+finer, and channel 34 then spans about 76 steps. A BatchNorm that directly follows a convolution
+is folded into that convolution's weights on export, so nine BatchNorms remain as separate
+operations: body.0.bn1 to body.7.bn1 and the one before the final layer.
+
+| Change from quantising every operation | Movement, clean | Movement, ruined |
+|---|---|---|
+| None | 5.2e-3 | 9.0e-3 |
+| body.0.bn1 kept in fp32 | 2.2e-3 | 3.0e-3 |
+| The nine separate BatchNorms kept in fp32 | 2.2e-3 | 3.3e-3 |
+| body.0.bn1 reads its input as 16-bit integers | 2.2e-3 | 3.4e-3 |
+| body.0.bn1 and body.0's shortcut read their input as 16-bit integers | 2.1e-3 | 4.1e-3 |
+
+body.0's shortcut reads the same stem output as body.0.bn1. When only body.0.bn1 reads 16 bits,
+the shortcut reads an 8-bit copy, so body.0.bn1 is the only operation whose input changes. When
+the shortcut reads 16 bits too, ruined photos move more for two of the three seeds; the cause was
+not found. Movement on ruined photos is noisy: a ruined photo has large flat areas whose values all
+round the same way, and changing only the shortcut's step by 0.1% to 0.3% moves ruined movement by
+up to 0.4e-3 for seeds 0 and 1 and 1.3e-3 for seed 2. The ruined movements in the second to fourth
+rows differ from one another by less than that.
+
+Keeping body.0.bn1 in fp32 and giving it a 16-bit input were both scored on val. They raised FNMR
+by +0.13 and +0.15 points at FAR 1e-3, +0.23 and +0.19 at FAR 1e-4, and +0.29 and +0.31 at FAR
+1e-5. The 16-bit input was chosen before test was scored, because with it every operation reads
+and writes integers. A processor that computes only with integers, as many phone neural
+accelerators do, can then run the whole model; with body.0.bn1 in fp32 it would have to hand that
+operation to another processor.
+
+### Result on test
+
+Each number is the mean of three seeds. The int8 columns give the change in FNMR from fp32, in
+points, with its 95% interval from resampling test people. Time is the median of 500 calls that
+each embed one photo; each version was timed in its own session along with fp32.
+
+| | fp32 | Every operation int8 | body.0.bn1 in fp32 | body.0.bn1 reads 16 bits |
+|---|---|---|---|---|
+| FNMR at FAR 1e-3 | 24.9% | +0.31 (+0.26 to +0.35) | +0.13 (+0.10 to +0.16) | **+0.12** (+0.09 to +0.14) |
+| FNMR at FAR 1e-4 | 34.5% | +0.44 (+0.40 to +0.49) | +0.20 (+0.17 to +0.24) | **+0.18** (+0.14 to +0.22) |
+| FNMR at FAR 1e-5 | 45.3% | +0.61 (+0.55 to +0.65) | +0.36 (+0.32 to +0.40) | +0.37 (+0.33 to +0.41) |
+| File size | 96.2 MB | 24.3 MB | 24.3 MB | 24.2 MB |
+| Time per photo, 1 thread | 41.1 to 41.6 ms | 17.9 ms | 17.5 ms | 18.4 ms |
+| Time per photo, 6 threads | 8.9 to 9.0 ms | 5.8 ms | 5.5 ms | 5.9 ms |
+
+- The 16-bit input cuts the rise in FNMR from quantising every operation by about 60% at FAR 1e-3
+  and 1e-4, and by 40% at FAR 1e-5. It matches keeping body.0.bn1 in fp32 within the intervals.
+- A threshold set on the fp32 model also suits the int8 ones: on val, fp32's thresholds give the
+  16-bit version 0.99 to 1.03 times the target FAR at the three FARs, averaged over seeds.
+- The median cosine between a test photo's fp32 and 16-bit-version embeddings is 0.998. The lowest
+  of the 18,814 test photos is 0.928, against 0.909 with every operation int8.
+- On the five benchmarks, every version is within 0.25 points of fp32's accuracy.
+- Without cohort normalisation, quantisation costs more: TAR at FAR 1e-4 on test falls from 54.3%
+  to 50.3% with every operation int8, and to 52.1% with the 16-bit input. Without a fix, that
+  threshold is set by pairs of unreadable photos. On val, 75% to 86% of the different-person pairs
+  above it are pairs among the 95 photos the unsure rule flags, and quantising every operation
+  moves those photos closer together, raising the median cosine between them by 0.03 to 0.06.
+
+`webcam.py` runs the whole pipeline on a webcam. InsightFace's SCRFD-500M detector finds the face
+and five points on it, the face is aligned to where the detector puts those points on aligned
+training photos, and the fp32 and 16-bit-version models each compare two captured faces at their
+own val thresholds, with the unsure rule. `scripts/webcam.sh` runs it with no network access, and
+it writes nothing to disk.
+
 ## Predictions against outcomes
 
 [predictions.md](predictions.md) was committed before milestone M5 trained eleven of the twelve
@@ -298,6 +427,9 @@ than photos. The change is logged in predictions.md.
 
 M7 made no predictions. Its rule for picking the weakness was written in predictions.md before any
 group's FNMR was computed, and every later change of plan is logged there.
+
+M8 made no predictions either. The fixes were compared on training photos, and the version
+reported as final, with body.0.bn1's input at 16 bits, was chosen on val before test was scored.
 
 ## Limits
 
@@ -329,6 +461,12 @@ group's FNMR was computed, and every later change of plan is logged there.
 - **The mechanism is untested:** the mechanism in
   [ArcFace vs softmax loss](#arcface-vs-softmax-loss) fits M4's angle measurements, but no
   experiment here isolates it, such as ArcFace loss with the margin set to 0.
+- **M8 ran on one desktop CPU:** the times are for a Ryzen 5 7600, whose 8-bit integer
+  instructions (AVX-512 VNNI) ONNX Runtime uses; a phone processor or neural accelerator gives
+  other times. ONNX Runtime computes BatchNorm in floating point on this CPU in every version, so
+  the 16-bit version's advantage, that a processor computing only with integers could run all of
+  it, is untested. Quantisation-aware training, which simulates the rounding while training, was
+  not tried.
 
 ## Method
 
@@ -350,6 +488,13 @@ group's FNMR was computed, and every later change of plan is logged there.
   the Laplacian over the face, brightness its mean grey level. A generated photo was kept only if
   6DRepNet read the intended turn and Vec2Face+'s own face model still matched it to the photo it
   was made from.
+- **M8:** each ONNX export matched PyTorch to within 3.3e-6 on 256 other training photos. Static
+  post-training quantisation in ONNX Runtime 1.32: each quantised operation's inputs and output
+  pass through quantise and dequantise steps, weights and activations are signed 8-bit, and each
+  activation's range leaves out the lowest and highest 0.001% of its values on 1,024 training
+  photos, which on training photos moved embeddings less than ranges covering every value seen.
+  Time is the median of 500 calls of one photo each, after 50 warm-up calls. The webcam's detector
+  weights are InsightFace's, released for non-commercial research only.
 - **Evaluation:** all pairs of scored photos are compared. TAR at each FAR comes with a 95% interval
   from resampling people 1,000 times, and thresholds come from val. Differences between
   combinations are judged by the seed rule (see [The cluster in each model](#the-cluster-in-each-model)).
@@ -387,6 +532,17 @@ uv run python -m face_verif_gen.m7_data gap.step=select out_dir=outputs/m7
 bash scripts/m7.sh
 uv run python -m face_verif_gen.arms out_dir=outputs/m7/arms
 bash scripts/m7_test.sh
+
+# M8: export, quantise, time and score each IResNet-18 ArcFace run on val with every operation
+# int8; measure each operation and the fixes on training photos; score the two fixes on val;
+# then all three versions once on test
+bash scripts/m8.sh val
+uv run python -m face_verif_gen.edge_sensitivity out_dir=outputs/m8/sensitivity
+uv run python -m face_verif_gen.edge_sensitivity edge.sensitivity_step=sets out_dir=outputs/m8/sensitivity
+bash scripts/m8.sh val edge-bn1 'edge.keep_fp32=[body.0.bn1]'
+bash scripts/m8.sh val edge-bn1-int16 'edge.int16_inputs=[body.0.bn1]'
+for version in edge edge-bn1 edge-bn1-int16; do bash scripts/m8.sh test $version; done
+bash scripts/webcam.sh   # compare two faces from the webcam, offline
 ```
 
 M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned
@@ -396,7 +552,10 @@ Results are written to `outputs/m6/<split>/`: `compare/compare_<split>.md` for T
 cluster measures, `extras_<split>.md` for the equal error rate, false accept counts, threshold
 drift, benchmarks and identification, and `robustness_<split>.md` for the degraded-photo tests and
 embedding length, each with its JSON and figures. M7's are in `outputs/m7/`: `slices_val.md` for
-the weakness and `arms/arms_<split>.md` for the comparison of arms. Every number is rebuilt from
+the weakness and `arms/arms_<split>.md` for the comparison of arms. M8's are in `outputs/m8/`:
+`<version>/edge_<split>.md` compares each version with fp32 (`edge` for every operation int8,
+`edge-bn1` for body.0.bn1 in fp32, `edge-bn1-int16` for its 16-bit input), and `sensitivity/`
+holds the measurements on training photos. Every number is rebuilt from
 each run's saved embeddings, so a metric can be changed and rescored without the models. The
 results were made on an NVIDIA RTX 5060 Ti 16 GB with driver 615.78.08, PyTorch 2.14.1 built for
 CUDA 13.0, and Python 3.13.15 on Linux; another GPU may give slightly different numbers.
