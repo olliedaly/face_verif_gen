@@ -1,0 +1,19 @@
+# pipeline.py: from an ordinary photo to an embedding (find the face, align it, embed it)
+run: outputs/2026-11-25/09-14-23-m4-arcface-seed0   # whose models are used
+edge: edge-bn1-int16   # the run's folder holding fp32.onnx and int8.onnx, from edge.py
+# InsightFace's SCRFD-500M face detector, from their buffalo_s pack; non-commercial research only
+detector_url: https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_s.zip
+detector_archive_sha256: d85a87f503f691807cd8bb97128bdf7a0660326cd9cd02657127fa978bab8b5e
+detector_member: det_500m.onnx
+detector_sha256: 5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a
+detector_cache: data/detector
+detector_threshold: 0.5   # a photo whose best guess scores lower has no face found
+template_photos: 2000   # aligned training photos the detector's own template is measured on
+template_seed: 1
+
+webcam:   # webcam.py: compare faces from the webcam with both models
+  camera: 0   # /dev/video0
+  width: 1280
+  height: 720
+  threads: 1   # CPU threads per model: one core, as edge.py's one-thread latency
+  require_offline: true   # refuse to start while the process can reach a network
