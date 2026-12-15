@@ -1,0 +1,58 @@
+:root {
+  color-scheme: light dark;
+  --back: #fff;
+  --text: #1f1f1f;
+  --quiet: #5f5f5f;
+  --line: #d0d0d0;
+  --button: #1d5fbf;
+  --minor: #e6e6e6;
+  --same: #1b7a1b;
+  --different: #a85400;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #1c1c1c;
+    --text: #ebebeb;
+    --quiet: #a0a0a0;
+    --line: #444;
+    --button: #2f6fd0;
+    --minor: #3a3a3a;
+    --same: #5ac85a;
+    --different: #ffa03c;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 1120px; padding: 16px; background: var(--back); color: var(--text);
+       font: 16px/1.5 system-ui, sans-serif; }
+header, #intro, #reading, footer { max-width: 720px; }
+h1 { margin: 0; font-size: 28px; }
+h2 { font-size: 20px; }
+a { color: inherit; }
+li { margin-bottom: 8px; }
+dt { font-weight: 600; }
+dd { margin: 0 0 12px; }
+button { padding: 12px 18px; font: inherit; border: 0; border-radius: 8px; background: var(--button);
+         color: #fff; cursor: pointer; }
+button.minor { background: var(--minor); color: var(--text); }
+button:disabled { opacity: 0.5; cursor: default; }
+main { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 16px; }
+#camera { flex: 1 1 480px; min-width: 0; }
+#panel { flex: 1 1 340px; min-width: 0; }
+#view { position: relative; background: #000; border-radius: 8px; overflow: hidden; min-height: 200px; }
+#view video, #view canvas { display: block; width: 100%; }
+#view canvas { position: absolute; inset: 0; height: 100%; }
+#view.mirrored video, #view.mirrored canvas { transform: scaleX(-1); }
+.buttons { display: flex; gap: 12px; margin-top: 12px; }
+.buttons button { flex: 1; }
+#kept { display: flex; gap: 16px; }
+figure { margin: 0; flex: 0 1 180px; }
+figure canvas { display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; }
+table { border-collapse: collapse; margin: 16px 0; width: 100%; }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+thead th, .quiet { color: var(--quiet); }
+th + th, td { text-align: right; width: 88px; }
+td.same { color: var(--same); font-weight: 600; }
+td.different { color: var(--different); font-weight: 600; }
+#status.error { color: var(--different); }
+footer { margin-top: 32px; font-size: 14px; }
