@@ -83,7 +83,9 @@
     <dt>int8 and fp32</dt>
     <dd>The fp32 model is the one that was trained, with its weights as 32-bit floating-point
       numbers. The int8 model is the same network with its weights rounded to 8-bit integers, which
-      makes its file a quarter of the size.</dd>
+      makes its file a quarter of the size. The values passed between its layers are rounded to 8
+      bits too, except the input to one layer, which gets 16 bits because that layer is the most
+      sensitive to rounding.</dd>
   </dl>
 </section>
 
