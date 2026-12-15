@@ -1,6 +1,10 @@
 # face_verif_gen
 ## Face verification trained from scratch, tested for failure modes, improved with generated data, and quantised to 8-bit integers.
 
+**[Try it with your webcam](https://olliedaly.github.io/face_verif_gen/):** keep two faces, and the
+8-bit model says whether they show the same person. The model runs in your browser, so the camera's
+pictures stay on your device. Starting it downloads 42 MB.
+
 A face verification model decides whether two photos show the same person. It turns each photo
 into a list of numbers, its **embedding**, and accepts the pair when the cosine similarity of the
 two embeddings is above a threshold. The threshold is set from pairs of photos of different
@@ -401,6 +405,11 @@ training photos, and the fp32 and 16-bit-version models each compare two capture
 own val thresholds, with the unsure rule. `scripts/webcam.sh` runs it with no network access, and
 it writes nothing to disk.
 
+The [web demo](https://olliedaly.github.io/face_verif_gen/) runs the same steps in JavaScript, with
+ONNX Runtime Web 1.31 on one CPU thread. It starts with the 16-bit version, which it calls int8, and
+adds the fp32 model on request. `demo_page.py` builds it. The model files are in the GitHub release
+`demo-models-v1`, for non-commercial research only.
+
 ## Predictions against outcomes
 
 [predictions.md](predictions.md) was committed before milestone M5 trained eleven of the twelve
@@ -543,6 +552,7 @@ bash scripts/m8.sh val edge-bn1 'edge.keep_fp32=[body.0.bn1]'
 bash scripts/m8.sh val edge-bn1-int16 'edge.int16_inputs=[body.0.bn1]'
 for version in edge edge-bn1 edge-bn1-int16; do bash scripts/m8.sh test $version; done
 bash scripts/webcam.sh   # compare two faces from the webcam, offline
+uv run python -m face_verif_gen.demo_page out_dir=outputs/demo   # build the web demo
 ```
 
 M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned

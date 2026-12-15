@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page may load scripts, styles and data only from the site that serves it, and may connect
+     to nothing else. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; media-src mediastream: blob:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Compares two faces from your camera with a face verification model that runs in your browser.">
+<title>Face verification demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Face verification demo</h1>
+  <p>Keep two faces from your camera, and the model says whether they show the same person. The
+    model is the IResNet-18 ArcFace network from
+    <a href="https://github.com/olliedaly/face_verif_gen">face_verif_gen</a>, trained from scratch
+    and quantised to 8-bit integers.</p>
+</header>
+
+<section id="intro">
+  <ul>
+    <li><strong>Your camera's pictures stay in this browser.</strong> The page downloads the models
+      from this site and runs them on your device. It doesn't send or save any picture or result,
+      and closing the page clears the faces you kept.</li>
+    <li><strong>Non-commercial research only.</strong> The training photos and the face detector
+      are licensed for that use only. Don't use this page to make decisions about anyone, and ask
+      people before you point the camera at them.</li>
+  </ul>
+  <button id="start" disabled>Start the camera</button>
+</section>
+
+<main id="check" hidden>
+  <section id="camera">
+    <div id="view"><video id="video" autoplay playsinline muted></video><canvas id="marks"></canvas></div>
+    <div class="buttons">
+      <button id="keep1" disabled>Keep as photo 1</button>
+      <button id="keep2" disabled>Keep as photo 2</button>
+    </div>
+    <div class="buttons">
+      <button id="flip" class="minor" hidden>Switch camera</button>
+      <button id="power" class="minor">Stop the camera</button>
+    </div>
+  </section>
+  <section id="panel">
+    <div id="kept">
+      <figure><figcaption>Photo 1</figcaption><canvas id="photo1" width="112" height="112"></canvas></figure>
+      <figure><figcaption>Photo 2</figcaption><canvas id="photo2" width="112" height="112"></canvas></figure>
+    </div>
+    <table id="numbers"></table>
+    <button id="add" class="minor"></button>
+    <p id="speed" class="quiet"></p>
+  </section>
+</main>
+
+<p id="status" role="status">Loading…</p>
+
+<section id="reading" hidden>
+  <h2>How to read the results</h2>
+  <dl>
+    <dt>Cosine</dt>
+    <dd>The model turns each face into a list of 512 numbers, its embedding. The cosine compares two
+      embeddings, from -1 to 1. A higher cosine means the model finds the faces more alike.</dd>
+    <dt>Same or different</dt>
+    <dd>The answer is "same" when the cosine reaches a threshold. The two thresholds were set on
+      validation photos of 500 people the model wasn't trained on, so that 1 in 1,000 and 1 in
+      10,000 pairs of photos of different people are accepted. At those thresholds the int8 model
+      also answered "same" for <span id="accepted"></span> of the pairs of photos of the same
+      person. Those weren't webcam pictures, so your results may differ.</dd>
+    <dt>Unclear</dt>
+    <dd>At least one of the two faces has an embedding close to those of photos ruined on purpose,
+      by blur for example, so the page gives no answer.</dd>
+    <dt>Accuracy for different groups of people</dt>
+    <dd>This hasn't been measured for this model. The
+      <a href="https://arxiv.org/abs/1812.00194">RFW study</a> estimated that 84.5% of these training
+      photos (CASIA-WebFace) show Caucasian people. An ArcFace model the study trained on them
+      scored 92.2% on pairs of Caucasian faces and 84.0% to 88.0% on African, Asian and Indian
+      faces.</dd>
+    <dt>int8 and fp32</dt>
+    <dd>The fp32 model is the one that was trained, with its weights as 32-bit floating-point
+      numbers. The int8 model is the same network with its weights rounded to 8-bit integers, which
+      makes its file a quarter of the size.</dd>
+  </dl>
+</section>
+
+<footer class="quiet">
+  <p>Face detector: SCRFD-500M by <a href="https://github.com/deepinsight/insightface">InsightFace</a>.
+    Runs with <a href="https://onnxruntime.ai">ONNX Runtime Web</a>. <a href="licences.txt">Licences</a>.</p>
+</footer>
+</body>
+</html>

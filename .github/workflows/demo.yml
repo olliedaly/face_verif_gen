@@ -1,0 +1,33 @@
+# Puts the web demo on GitHub Pages: the page from src/face_verif_gen/demo, and the models from the
+# GitHub release named below, made by demo_page.py. New models go in a new release, named here.
+name: demo
+on:
+  push:
+    branches: [main]
+    paths: ["src/face_verif_gen/demo/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the page and its models together
+        run: |
+          cp -r src/face_verif_gen/demo site
+          gh release download demo-models-v1 --dir site/models
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

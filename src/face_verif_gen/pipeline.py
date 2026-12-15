@@ -12,7 +12,7 @@ embed it. The training and test photos came already aligned; photos from a camer
      near the unsure direction;
   4. two faces are compared by the cosine of their embeddings, at a threshold set on val.
 
-Used by webcam.py.
+Used by webcam.py, and in JavaScript by the web page demo_page.py builds.
 """
 
 import hashlib
