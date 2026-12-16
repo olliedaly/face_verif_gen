@@ -31,3 +31,5 @@ sensitivity_sets:   # name: fp32: operations kept in fp32; int16_inputs: operati
   every standalone BatchNorm and stem.0 in fp32: {fp32: [body.0.bn1, body.1.bn1, body.2.bn1, body.3.bn1, body.4.bn1, body.5.bn1, body.6.bn1, body.7.bn1, output.0, stem.0]}
   first block's BatchNorm reads 16 bits: {int16_inputs: [body.0.bn1]}
   first block's BatchNorm and shortcut read 16 bits: {int16_inputs: [body.0.bn1, body.0.maxpool]}
+# channel_rounding.py: the photo its figure shows, aligned (nasa_photos.py saves it)
+example_photo: outputs/readme/faces/ride_0.png
