@@ -1,49 +1,50 @@
 # face_verif_gen
 
-Face verification is deciding whether two photos show the same person. This project trains face
-verification models from scratch, finds why some of them fail when almost no false matches are
-allowed, and repairs them. It then uses generated photos to improve one model on turned heads, and
-shrinks one to run in a web browser.
+Face verification decides whether two photos show the same person, by comparing the cosine of their
+embeddings with a threshold.
 
-**[Try it with your webcam](https://olliedaly.github.io/face_verif_gen/)**. The model runs in your
-browser, so the camera's pictures stay on your device. Starting it downloads 42 MB.
+![webcam.py playing a video of NASA astronauts in place of the camera. Reid Wiseman is kept as photo 1 and again a few seconds later as photo 2: cosine 0.75, "same" from both models. Then Doug Wheelock is kept as photo 2: cosine 0.22, "different" from both. Embedding a face takes about 40 ms with the 32-bit model and 17 ms with the 8-bit model.](docs/img/webcam.gif)
 
-| Same person, 1979 and 1984 | Two different people |
-|---|---|
-| ![The web demo given two photos of Sally Ride. Cosine 0.750, and the answer is "same" at both thresholds.](docs/img/demo_same.png) | ![The web demo given a photo of Sally Ride and one of Judith Resnik. Cosine −0.017, and the answer is "different" at both thresholds.](docs/img/demo_different.png) |
+> **Figure 1.** webcam.py comparing two faces with the 32-bit model (FP32) and its 8-bit version
+> (INT8), offline, each on one CPU thread. A public-domain
+> [NASA video](https://images.nasa.gov/details/Artemis%20Media%20Resource-Interview%20Soundbites)
+> plays in place of the camera. Two moments of Reid Wiseman give a cosine of 0.75 and the answer
+> "same"; Wiseman and Doug Wheelock give 0.22, "different". The answers use thresholds that accept 1
+> in 1,000 and 1 in 10,000 pairs of different people.
 
-> **Figure 1.** The web demo's answers for two pairs of faces. The cosine, from −1 to 1, says how
-> alike the model finds photo 1 and photo 2. The two answers, "same" or "different", use a looser
-> and a stricter threshold, which accept 1 in 1,000 and 1 in 10,000 pairs of different people. The
-> column name, int8, is the model's 8-bit version. The faces are NASA portraits, used in place of a
-> camera: Sally Ride in [1979](https://commons.wikimedia.org/wiki/File:Sally_Ride_1979.jpg) and
-> [1984](<https://commons.wikimedia.org/wiki/File:Sally_Ride_(1984).jpg>), and Judith Resnik in
-> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).
+**[Try it with your webcam](https://olliedaly.github.io/face_verif_gen/)**. It runs in your browser,
+so the camera's pictures stay on your device.
 
-## What the project does
+At a threshold that accepts 1 in 100,000 pairs of different people, IResNet-18 trained with ArcFace
+loss accepted **1.7%** of same-person pairs (its TAR at FAR 10⁻⁵), far worse than the **45.0%** it
+accepted when trained with softmax loss. ArcFace gives unreadable photos, such as blurred or
+half-covered ones, similar embeddings whoever they show, so pairs of them score higher than most
+same-person pairs. Cohort normalisation, which compares each photo with 18,144 training photos and
+requires a higher cosine from photos that resemble many of them, repairs this without retraining.
+With it, the ArcFace model accepts **54.7%**, more than the softmax model, which accepts 45.0% as
+trained and 46.8% with cohort normalisation.
 
-A face verification model turns each photo into a list of numbers, its **embedding**, and measures
-how similar two embeddings are by their cosine. If the cosine is above a threshold, the model accepts
-the two photos as the same person. A stricter threshold accepts fewer pairs of different people, and
-also rejects more pairs of the same person.
+![Share of same-person pairs accepted as the threshold gets stricter. With ArcFace loss it falls from 74% at 1 in 1,000 different-person pairs accepted to under 1% at 1 in 100,000. With softmax loss it falls from 70% to 44%, and with ArcFace loss and cohort normalisation from 75% to 55%.](docs/img/strict_thresholds.png)
 
-The project has four parts:
+> **Figure 2.** The share of same-person test pairs IResNet-18 accepts as the threshold gets
+> stricter, one line per training run, three per loss. The green lines are the ArcFace runs with
+> cohort normalisation. Here each threshold is set on the test people, so at 1 in 100,000 the orange
+> lines show under 1%. The text sets thresholds beforehand on other people, which gives 1.7%.
 
-1. Train twelve models on [CASIA-WebFace](docs/casia_datasheet.md), a public dataset of about 490,000
-   photos of 10,572 people, to find out why some models fail at strict thresholds.
-2. Repair the failing models without retraining them.
-3. Find the kind of photo pair the best repaired model most often gets wrong, and retrain it with
-   generated photos of that kind.
-4. Store a model's numbers as 8-bit integers, so that it is small and fast enough for a browser.
+The repaired model did worst on pairs whose two photos' head turns differ by 40° or more, rejecting
+**69.4%** of them at 1 in 10,000. Retraining it with about 10 extra photos of each person with the
+head turned, generated by [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), lowered that to
+**66.5%**. The same number of generated photos facing the camera changed it by 0.1 percentage
+points.
+
+Stored as 8-bit integers instead of 32-bit floating-point numbers, the model is **4 times smaller**,
+96.2 MB to 24.2 MB, and **2.2 times faster**, 41 ms to 18.4 ms a photo on one CPU thread. With every
+operation in 8 bits, the share of same-person pairs it rejected at 1 in 10,000 rose from 34.5% to
+34.9%, by 0.44 percentage points. Rounded alone, one operation's input changed the embeddings more
+than 5 times as much as any other, and in one trained model a whole channel of it rounded to 0.
+Keeping that input at 16 bits cut the rise to **0.18 percentage points**.
 
 ## Findings
-
-| Question | Result |
-|---|---|
-| Why do some models fail at strict thresholds? | The training loss called ArcFace makes them give unreadable photos of different people very similar embeddings. This happened on both networks tested, and on neither with the softmax loss it was compared with. |
-| Can they be repaired without retraining? | Yes. For the worst affected, with 1 in 100,000 different-person pairs accepted, the share of same-person pairs accepted rises from **1.7% to 54.7%**. |
-| Do generated photos help where the model is weakest? | Partly. With 1 in 10,000 different-person pairs accepted, the share of same-person pairs rejected falls from **69.4% to 66.5%** where the two photos' head turns differ by 40° or more. |
-| What does the 8-bit version cost? | It is **4 times smaller** and **more than twice as fast**. With 1 in 10,000 different-person pairs accepted, it rejects 34.6% of same-person pairs instead of 34.5%. |
 
 Every result is measured on 1,000 test people whom no model saw in training. Settings were chosen
 beforehand on 500 other people, the development set, also kept out of training.
@@ -52,25 +53,11 @@ beforehand on 500 other people, the development set, also kept out of training.
 
 A **loss** is the number that training lowers. Softmax loss trains the model to classify each training
 photo by person. ArcFace loss does the same, but also requires each photo to lie closer to its own
-person than to anyone else by a set margin. Figure 2 compares the two on the same network, IResNet-18,
-trained from scratch.
+person than to anyone else by a set margin. In Figure 2, IResNet-18, trained from scratch, accepts
+more same-person pairs with ArcFace loss than with softmax loss when 1 in 1,000 different-person
+pairs is accepted, and almost none when 1 in 100,000 is.
 
-![Share of same-person pairs accepted as the threshold gets stricter. With ArcFace loss it falls from 74% at 1 in 1,000 different-person pairs accepted to under 1% at 1 in 100,000. With softmax loss it falls from 70% to 44%, and with ArcFace loss and cohort normalisation from 75% to 55%.](docs/img/strict_thresholds.png)
-
-> **Figure 2.** The share of same-person pairs a model accepts, where higher is better. The
-> threshold gets stricter from left to right, from accepting 1 in 100 different-person pairs to 1 in
-> 1,000,000. Each model was trained three times from different random starting points, and each line
-> is one of those runs. The green lines are the same ArcFace models scored with cohort
-> normalisation, explained under [Repairs without retraining](#repairs-without-retraining).
-
-With ArcFace loss, the model accepts more same-person pairs than with softmax loss when 1 in 1,000
-different-person pairs is accepted, and almost none when 1 in 100,000 is.
-
-The failure comes from photos too poor to recognise anyone in, such as blurred, tiny or half-covered
-ones. The ArcFace model gives these photos similar embeddings whoever they show. Pairs of them score
-so high that a threshold strict enough to reject them also rejects nearly every same-person pair.
-
-To find these photos, 9,072 training photos were ruined on purpose, by blurring, shrinking or half
+To find the unreadable photos, 9,072 training photos were ruined on purpose, by blurring, shrinking or half
 covering them. A photo counts as **unreadable** to a model if its embedding is close to the average of
 the model's embeddings of the ruined photos. The cutoff was set so that 1% of the development photos
 count. Of the 18,814 test photos, 197 are unreadable to the ArcFace model in Figure 3, and 280 to the
@@ -156,7 +143,7 @@ from an existing one, made about 10 photos of each training person with the head
 trained again with these photos added, and compared on test with the one trained without them. Both use
 cohort normalisation.
 
-![Left: the share of same-person pairs rejected, without and with generated turned heads, by difference in head turn. It falls from 24.5% to 24.2% under 10°, 32.1% to 31.6% at 10° to 20°, 40.4% to 39.7% at 20° to 30°, 51.3% to 50.0% at 30° to 40°, and 69.4% to 66.5% at 40° or more. Right: the change at 40° or more is −2.8 points with generated turned heads, −0.1 with generated heads facing the camera, and +3.5 with real turned photos repeated.](docs/img/turned_heads.png)
+![Left: the share of same-person pairs rejected, without and with generated turned heads, by difference in head turn. It falls from 24.5% to 24.2% under 10°, 32.1% to 31.6% at 10° to 20°, 40.4% to 39.7% at 20° to 30°, 51.3% to 50.0% at 30° to 40°, and 69.4% to 66.5% at 40° or more. Right: the change at 40° or more is −2.8 percentage points with generated turned heads, −0.1 with generated heads facing the camera, and +3.5 with real turned photos repeated.](docs/img/turned_heads.png)
 
 > **Figure 5.** The share of same-person test pairs that IResNet-18 ArcFace rejects, where lower is
 > better. Left: the model trained without added photos against the one trained with generated turned
@@ -166,9 +153,9 @@ cohort normalisation.
 > accepts 1 in 10,000 different-person pairs.
 
 With the generated turned heads, the model rejects fewer same-person pairs in every group. The gain is
-largest at 40° or more, 2.8 points. Adding the same number of generated photos facing the camera changes
-that group by 0.1 points, so its gain comes from the turned heads. Repeating real photos of turned heads
-raises it by 3.5 points.
+largest at 40° or more, 2.8 percentage points. Adding the same number of generated photos facing the
+camera changes that group by 0.1 percentage points, so its gain comes from the turned heads. Repeating
+real photos of turned heads raises it by 3.5 percentage points.
 
 Pairs with a difference of 40° or more are still rejected about twice as often as same-person pairs
 overall, 66.5% against 33.8%.
@@ -204,7 +191,7 @@ and scored with cohort normalisation.
 |---|---|---|---|
 | File size | 96.2&nbsp;MB | 24.3&nbsp;MB | **24.2&nbsp;MB** |
 | Time per photo, one CPU thread | 41&nbsp;ms | 17.9&nbsp;ms | **18.4&nbsp;ms** |
-| Same-person pairs rejected, with 1 in 10,000 different-person pairs accepted | 34.5% | +0.44&nbsp;points | **+0.18&nbsp;points** |
+| Same-person pairs rejected, with 1 in 10,000 different-person pairs accepted | 34.5% | +0.44 percentage points | **+0.18 percentage points** |
 
 To find what causes the loss of accuracy, each operation was rounded on its own. One of them, the
 normalisation step at the start of the network's first block, changed the embeddings more than 5 times
@@ -226,10 +213,23 @@ level, so every one is stored as 0. The normalisation step then multiplies the c
 turns an average error of 0.046 into 3.0.
 
 Keeping this one input at 16 bits puts the levels 0.0006 apart, so channel 34 keeps its values, and
-removes about 60% of the added rejections. The web demo runs this fixed version. It uses the unsure rule,
-because cohort normalisation would mean publishing the face embeddings of 18,144 CASIA-WebFace photos. On
-test, with 1 in 10,000 different-person pairs accepted, the demo's model accepts 64.4% of same-person pairs
-with the unsure rule and 65.3% with cohort normalisation.
+removes about 60% of the added rejections. The web demo and webcam.py in Figure 1 run this fixed
+version. Both use the unsure rule, because cohort normalisation in the web demo would mean publishing
+the face embeddings of 18,144 CASIA-WebFace photos. On test, with 1 in 10,000 different-person pairs
+accepted, this model accepts 64.4% of same-person pairs with the unsure rule and 65.3% with cohort
+normalisation.
+
+| Same person, 1979 and 1984 | Two different people |
+|---|---|
+| ![The web demo given two photos of Sally Ride. Cosine 0.750, and the answer is "same" at both thresholds.](docs/img/demo_same.png) | ![The web demo given a photo of Sally Ride and one of Judith Resnik. Cosine −0.017, and the answer is "different" at both thresholds.](docs/img/demo_different.png) |
+
+> **Figure 8.** The web demo's answers for two pairs of faces. The cosine, from −1 to 1, says how
+> alike the model finds photo 1 and photo 2. The two answers, "same" or "different", use a looser
+> and a stricter threshold, which accept 1 in 1,000 and 1 in 10,000 pairs of different people. The
+> column name, int8, is the model's 8-bit version. The faces are NASA portraits, used in place of a
+> camera: Sally Ride in [1979](https://commons.wikimedia.org/wiki/File:Sally_Ride_1979.jpg) and
+> [1984](<https://commons.wikimedia.org/wiki/File:Sally_Ride_(1984).jpg>), and Judith Resnik in
+> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).
 
 [Channel 34 in full, and the fixes compared](docs/quantisation.md#channel-34)
 

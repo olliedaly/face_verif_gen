@@ -12,8 +12,8 @@ allow for photos too poor to recognise anyone in.
 M7, the seventh of the project's eight milestones, asks whether generated training photos can fix a
 specific weakness. It studies IResNet-18 ArcFace with cohort normalisation, the combination with the
 highest TAR at FAR 1e-5, at FAR 1e-4.
-With cohort normalisation its three seeds' FNMR on val agree within 0.2 points, so a change of a
-few points stands out from the differences between seeds.
+With cohort normalisation its three seeds' FNMR on val agree within 0.2 percentage points, so a change of a
+few percentage points stands out from the differences between seeds.
 
 ## Finding the weakness, on val
 
@@ -65,14 +65,14 @@ IResNet-18 ArcFace models of [the main comparison](comparison.md), trained witho
 | FNMR, turn difference 40° or more | 69.4% | **66.5%** | 69.3% | 72.8% |
 | CPLFW accuracy | 85.6% | 86.2% | 85.7% | 85.4% |
 
-- Turned generated photos lower FNMR on pairs whose turns differ by 40° or more by 2.8 points.
-  The 95% interval, from resampling test people, is −3.5 to −2.2 points; on val the change was
-  −2.4. Ordinary generated photos change it by −0.1 points (−0.6 to +0.4), so the gain comes
+- Turned generated photos lower FNMR on pairs whose turns differ by 40° or more by 2.8 percentage points.
+  The 95% interval, from resampling test people, is −3.5 to −2.2 percentage points; on val the change was
+  −2.4. Ordinary generated photos change it by −0.1 percentage points (−0.6 to +0.4), so the gain comes
   from the turned heads, not from adding generated photos. On CPLFW, the benchmark of pairs with
   different head poses, every turned-generated run scores above every baseline run.
-- After retraining with turned generated photos, FNMR on these pairs is still 32.7 points above
+- After retraining with turned generated photos, FNMR on these pairs is still 32.7 percentage points above
   FNMR on all pairs (66.5% against 33.8%).
-- Repeating real turned photos raises FNMR in every turn-difference group, by 2 to 4 points.
+- Repeating real turned photos raises FNMR in every turn-difference group, by 2 to 4 percentage points.
 
 Every group, the rule and the full tables are in [predictions.md](../predictions.md#m7).
 
@@ -118,7 +118,7 @@ Cohort normalisation raises the number of same-person pairs accepted for every s
 change from retraining differs in sign between seeds: at FAR 1e-4 and turn differences of 40° or more,
 the seeds go from 2, 2 and 3 pairs of 11 to 1, 3 and 3. No same-person pair goes from rejected by all
 three seeds to accepted by all three at either FAR. At FAR 1e-5, two go the other way, both with the same
-photo of Resnik (NARA 17472594, turned 21°). The 2.8 points measured on test would be a third of a pair
+photo of Resnik (NARA 17472594, turned 21°). The 2.8 percentage points measured on test would be a third of a pair
 in 11.
 
 Neither astronaut appears to be among the training people. In seed 0, the average embedding of each
@@ -161,7 +161,7 @@ The sources, with the number of seeds that accept each photo and the portrait as
   same turn in the opposite direction. For 88 of the 9,492 scored val photos, the mirror's reading
   is more than 10° from that. With the same-person pairs that contain one of these photos left
   out, each arm's difference from the baseline in FNMR at turn differences of 40° or more moves by
-  at most 0.2 points on val ([Mirror check](../predictions.md#mirror-check-after-test)).
+  at most 0.2 percentage points on val ([Mirror check](../predictions.md#mirror-check-after-test)).
 
 ## Method
 

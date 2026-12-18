@@ -38,7 +38,7 @@ BatchNorm of the first block.
 
 Quantising every operation makes the file 4.0 times smaller, 96.2 MB to 24.3 MB, and embedding
 one photo on one CPU thread 2.3 times faster, 41.3 ms to 17.9 ms. On test, FNMR rises by 0.31
-points at FAR 1e-3, 0.44 at FAR 1e-4 and 0.61 at FAR 1e-5.
+percentage points at FAR 1e-3, 0.44 at FAR 1e-4 and 0.61 at FAR 1e-5.
 
 To find which operations cause the rise, each operation was quantised on its own, with every other
 one left in fp32, and run on 512 training photos and on the same photos ruined as for the unsure
@@ -122,7 +122,7 @@ up to 0.4e-3 for seeds 0 and 1 and 1.3e-3 for seed 2. The ruined movements in th
 rows differ from one another by less than that.
 
 Keeping body.0.bn1 in fp32 and giving it a 16-bit input were both scored on val. They raised FNMR
-by +0.13 and +0.15 points at FAR 1e-3, +0.23 and +0.19 at FAR 1e-4, and +0.29 and +0.31 at FAR
+by +0.13 and +0.15 percentage points at FAR 1e-3, +0.23 and +0.19 at FAR 1e-4, and +0.29 and +0.31 at FAR
 1e-5. The 16-bit input was chosen before test was scored, because with it every operation reads
 and writes integers. A processor that computes only with integers, as many phone neural
 accelerators do, can then run the whole model; with body.0.bn1 in fp32 it would have to hand that
@@ -131,7 +131,7 @@ operation to another processor.
 ## Result on test
 
 Each number is the mean of three seeds. The int8 columns give the change in FNMR from fp32, in
-points, with its 95% interval from resampling test people. Time is the median of 500 calls that
+percentage points, with its 95% interval from resampling test people. Time is the median of 500 calls that
 each embed one photo; each version was timed in its own session along with fp32.
 
 | | fp32 | Every operation int8 | body.0.bn1 in fp32 | body.0.bn1 reads 16 bits |
@@ -149,7 +149,7 @@ each embed one photo; each version was timed in its own session along with fp32.
   16-bit version 0.99 to 1.03 times the target FAR at the three FARs, averaged over seeds.
 - The median cosine between a test photo's fp32 and 16-bit-version embeddings is 0.998. The lowest
   of the 18,814 test photos is 0.928, against 0.909 with every operation int8.
-- On the five benchmarks, every version is within 0.25 points of fp32's accuracy.
+- On the five benchmarks, every version is within 0.25 percentage points of fp32's accuracy.
 - Without cohort normalisation, quantisation costs more: TAR at FAR 1e-4 on test falls from 54.3%
   to 50.3% with every operation int8, and to 52.1% with the 16-bit input. Without a fix, that
   threshold is set by pairs of unreadable photos. On val, 75% to 86% of the different-person pairs

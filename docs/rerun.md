@@ -51,6 +51,12 @@ uv run python -m face_verif_gen.readme_figures out_dir=outputs/readme
 uv run python -m face_verif_gen.nasa_photos out_dir=outputs/readme
 uv run python -m face_verif_gen.channel_rounding out_dir=outputs/readme
 cp outputs/readme/*.png outputs/readme/*.jpg docs/img/
+
+# The README's GIF: webcam.py playing a public-domain NASA clip in place of the camera, recorded from
+# the screen. The clip is 13 s of Reid Wiseman from 194.6 s and 11 s of Doug Wheelock from 351 s of
+# NASA's "Artemis Media Resource-Interview Soundbites" (images.nasa.gov), each cropped to the
+# 720 x 720 square around the face.
+bash scripts/webcam.sh pipeline.webcam.camera=data/webcam_video/wiseman_wheelock.mp4
 ```
 
 M7's generated photos come from [Vec2Face+](https://github.com/HaiyuWu/Vec2Face_plus), cloned

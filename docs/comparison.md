@@ -120,14 +120,14 @@ Three numbers measure the cluster:
 - **UI share:** the share of different-person pairs accepted at FAR 1e-5 that contain a photo the
   unsure rule flags as unreadable. The rule flags 1% of photos, so with no cluster this share would
   be about 2%.
-- **Lift:** how many points of TAR at FAR 1e-5 each fix adds. Thresholds here are set on test, so
+- **Lift:** how many percentage points of TAR at FAR 1e-5 each fix adds. Thresholds here are set on test, so
   lifts differ slightly from the differences in the previous table.
 
 | | UI tightness | UI share | Unsure rule lift | Cohort normalisation lift |
 |---|---|---|---|---|
-| IResNet-18, softmax | +0.30 | 3.8% | −0.5 points | +3.5 points |
-| IResNet-18, ArcFace | +0.72 | 100% | **+52.4 points** | **+54.6 points** |
-| DINOv2, softmax | +0.35 | 0.5% | −0.1 points | +2.7 points |
+| IResNet-18, softmax | +0.30 | 3.8% | −0.5 percentage points | +3.5 percentage points |
+| IResNet-18, ArcFace | +0.72 | 100% | **+52.4 percentage points** | **+54.6 percentage points** |
+| DINOv2, softmax | +0.35 | 0.5% | −0.1 percentage points | +2.7 percentage points |
 | DINOv2, ArcFace | +0.59 | 71% [49%, 94%] | +11.8 [5.2, 22.8] | +12.9 [6.4, 24.0] |
 
 For IResNet-18 ArcFace, the different-person pairs accepted at FAR 1e-5 involve about 100 photos,
@@ -192,7 +192,7 @@ The same twelve models were measured in seven more ways, by `extras.py` and `rob
   correctly. On LFW, mostly frontal photos of public figures, the combinations' accuracies range
   only from 98.4% to 99.1%. CFP-FP and CPLFW pair photos with different head poses, and CALFW and
   AgeDB-30 photos taken at different ages. On these four, the best and worst combination differ by
-  3.1 to 8.6 points. On CPLFW, DINOv2 ArcFace scores 87.7% against IResNet-18 ArcFace's 85.6%, a
+  3.1 to 8.6 percentage points. On CPLFW, DINOv2 ArcFace scores 87.7% against IResNet-18 ArcFace's 85.6%, a
   difference LFW doesn't show.
 - **Identification:** one photo of each of the 1,000 test people is enrolled, and every other photo
   is matched with the enrolled photo it is most similar to. The share matched to the right person
@@ -227,9 +227,9 @@ photos.
 | ArcFace clusters and softmax doesn't, so the loss drives it | On both backbones | Yes |
 | Softmax: UI share near 2% | 3.8% (IResNet-18), 0.5% (DINOv2) | Yes |
 | Softmax: UI tightness low | +0.30 and +0.35, lower than ArcFace's +0.72 and +0.59 but not near 0: ruining photos pulls them together under either loss | Partly; "low" had no number |
-| Softmax: unsure rule about 0, cohort normalisation small and positive | −0.5 and −0.1 points; +3.5 and +2.7 | Yes |
-| IResNet-18 ArcFace: high UI tightness and share, large lifts like M4's | +0.72, 100%, +52 and +55 points | Yes |
-| DINOv2 ArcFace: large lifts, as in i_use_arc_btw | +12 and +13 points, from 5 to 24 by seed | Partly: smaller, and seed-dependent |
+| Softmax: unsure rule about 0, cohort normalisation small and positive | −0.5 and −0.1 percentage points; +3.5 and +2.7 | Yes |
+| IResNet-18 ArcFace: high UI tightness and share, large lifts like M4's | +0.72, 100%, +52 and +55 percentage points | Yes |
+| DINOv2 ArcFace: large lifts, as in i_use_arc_btw | +12 and +13 percentage points, from 5 to 24 by seed | Partly: smaller, and seed-dependent |
 | Culprit overlap: some, not all | ArcFace's top pairs involve the reference's photos in 63% to 68% of pairs; softmax's in 6% to 9% (on val) | Yes |
 | Emergence: early for ArcFace, softmax low throughout | ArcFace pulls ahead from epoch 2 or 3; softmax stays at 0.3 to 0.46 | Partly: the epoch-1 value I cited is the same for both losses |
 | Seeds land close together | Yes for IResNet-18; no for DINOv2 ArcFace (TAR at FAR 1e-5 from 30.6% to 44.0%) | Partly |

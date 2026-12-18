@@ -5,6 +5,7 @@ repos:
     hooks:
       - id: check-added-large-files   # stops a checkpoint or face image sneaking into git
         args: ["--maxkb=500"]
+        exclude: ^docs/img/webcam\.gif$   # the README's GIF of webcam.py, 5.4 MB, on purpose
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml
