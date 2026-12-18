@@ -11,7 +11,12 @@ Nothing leaves this computer. Faces and embeddings are held in memory only, neve
 disk, and the program won't start while it can reach a network: scripts/webcam.sh runs it in a
 network namespace whose only device is a switched-off loopback.
 
+pipeline.webcam.camera is a camera number, 0 for /dev/video0, or the path of a video file. A
+video is played at its own speed in place of the camera, unmirrored, and the window closes when
+it ends.
+
   bash scripts/webcam.sh                (pipeline.webcam.threads=6 to use every core)
+  bash scripts/webcam.sh pipeline.webcam.camera=path/to/video.mp4
 """
 
 import socket
@@ -53,6 +58,39 @@ def network_devices() -> list[str]:
     """The network devices this process can use, other than loopback. if_nameindex asks the
     kernel about the process's own network namespace; /sys/class/net would list the host's."""
     return [name for _, name in socket.if_nameindex() if name != "lo"]
+
+
+class VideoCamera:
+    """A video file read the way a camera delivers frames. Each read returns the frame due at the
+    time since the first read, so frames that fall due while the models run are skipped, as a
+    camera's are."""
+
+    def __init__(self, path: Path, clock=time.monotonic):
+        self.video = cv2.VideoCapture(str(path))
+        self.fps = self.video.get(cv2.CAP_PROP_FPS)
+        self.clock = clock
+        self.start: float | None = None
+        self.index = -1  # the number of the frame last decoded, counted from 0
+        self.frame: np.ndarray | None = None
+
+    def isOpened(self) -> bool:
+        return self.video.isOpened()
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        now = self.clock()
+        if self.start is None:
+            self.start = now
+        due = int((now - self.start) * self.fps)
+        if due > self.index:
+            for _ in range(due - self.index):
+                if not self.video.grab():
+                    return False, None
+            self.index = due
+            self.frame = self.video.retrieve()[1]
+        return True, self.frame
+
+    def release(self) -> None:
+        self.video.release()
 
 
 @dataclass
@@ -144,16 +182,15 @@ def panel(
     return out
 
 
-def draw(frame: np.ndarray, live: Face | None, side: np.ndarray) -> np.ndarray:
-    """The window's picture: the camera mirrored, as a mirror shows a face, with the five
-    points of the face in view; then the panel."""
+def draw(frame: np.ndarray, live: Face | None, side: np.ndarray, mirror: bool = True) -> np.ndarray:
+    """The window's picture: the camera, mirrored as a mirror shows a face unless mirror is
+    False, with the five points of the face in view; then the panel."""
     height, width = frame.shape[:2]
-    view = cv2.flip(frame, 1)
+    view = cv2.flip(frame, 1) if mirror else frame.copy()
     if live is not None:
         for x, y in live.points:
-            cv2.circle(
-                view, (round(width - x), round(y)), max(3, width // 250), GREEN, -1, cv2.LINE_AA
-            )
+            centre = (round(width - x) if mirror else round(x), round(y))
+            cv2.circle(view, centre, max(3, width // 250), GREEN, -1, cv2.LINE_AA)
     size = (round(width * VIEW_HEIGHT / height), VIEW_HEIGHT)
     return np.hstack([cv2.resize(view, size, interpolation=cv2.INTER_AREA), side])
 
@@ -187,12 +224,18 @@ def run(cfg: DictConfig) -> None:
         settings[form] = {**s, "unsure direction": np.array(s["unsure direction"])}
     template = alignment_template(cfg)
 
-    camera = cv2.VideoCapture(wc.camera, cv2.CAP_V4L2)
-    if not camera.isOpened():
-        raise SystemExit(f"Can't open camera {wc.camera}.")
-    camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, wc.width)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, wc.height)
+    video = isinstance(wc.camera, str)
+    if video:
+        camera = VideoCamera(Path(wc.camera))
+        if not camera.isOpened():
+            raise SystemExit(f"Can't open the video {wc.camera}.")
+    else:
+        camera = cv2.VideoCapture(wc.camera, cv2.CAP_V4L2)
+        if not camera.isOpened():
+            raise SystemExit(f"Can't open camera {wc.camera}.")
+        camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        camera.set(cv2.CAP_PROP_FRAME_WIDTH, wc.width)
+        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, wc.height)
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO | cv2.WINDOW_GUI_NORMAL)
 
     kept: list[Face | None] = [None, None]
@@ -202,6 +245,8 @@ def run(cfg: DictConfig) -> None:
     try:
         while True:
             ok, frame = camera.read()
+            if not ok and video:
+                break  # the video has ended
             if not ok:
                 raise SystemExit("The camera stopped sending frames.")
             start = time.perf_counter()
@@ -212,7 +257,8 @@ def run(cfg: DictConfig) -> None:
             took = 1000 * (time.perf_counter() - start)
             status = notice if time.monotonic() < notice_until else f"Each frame: {took:.0f} ms"
             footer = [f"No network. {threads}. {status}", "1, 2: keep the face in view    q: quit"]
-            cv2.imshow(WINDOW, draw(frame, live, panel(kept, live, settings, times, footer)))
+            side = panel(kept, live, settings, times, footer)
+            cv2.imshow(WINDOW, draw(frame, live, side, mirror=not video))
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break

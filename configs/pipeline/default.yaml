@@ -12,7 +12,7 @@ template_photos: 2000   # aligned training photos the detector's own template is
 template_seed: 1
 
 webcam:   # webcam.py: compare faces from the webcam with both models
-  camera: 0   # /dev/video0
+  camera: 0   # 0 for /dev/video0, or the path of a video file to play in place of the camera
   width: 1280
   height: 720
   threads: 1   # CPU threads per model: one core, as edge.py's one-thread latency

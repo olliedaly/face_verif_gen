@@ -6,6 +6,7 @@ import sys
 from collections import deque
 from pathlib import Path
 
+import cv2
 import numpy as np
 import onnxruntime as ort
 import pytest
@@ -118,3 +119,42 @@ def test_finds_compares_and_draws_faces_from_frames():
     assert side.shape == (webcam.VIEW_HEIGHT, webcam.PANEL_WIDTH, 3)
     window = webcam.draw(np.ascontiguousarray(frames[1]), faces[1], side)
     assert window.shape[0] == webcam.VIEW_HEIGHT
+
+
+def test_a_video_plays_as_a_camera_would_send_it(tmp_path):
+    # A video file only: a camera number would open the camera.
+    path = tmp_path / "count.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
+    for k in range(10):
+        writer.write(np.full((48, 64, 3), 20 * k, np.uint8))  # frame k is all 20k
+    writer.release()
+    now = [100.0]
+    camera = webcam.VideoCamera(path, clock=lambda: now[0])
+    assert camera.isOpened()
+
+    def shown() -> int:
+        ok, frame = camera.read()
+        assert ok
+        return round(frame.mean() / 20)
+
+    assert shown() == 0  # the first read starts the clock
+    now[0] += 0.04
+    assert shown() == 0  # frame 1 isn't due for 0.1 s
+    now[0] += 0.31
+    assert shown() == 3  # 0.35 s in, frames 1 and 2 were never read
+    now[0] += 0.5
+    assert shown() == 8
+    now[0] += 0.3
+    assert camera.read() == (False, None)  # past the last frame, 0.9 s
+    camera.release()
+
+
+def test_draw_mirrors_a_camera_but_not_a_video():
+    frame = np.zeros((48, 64, 3), np.uint8)
+    frame[:, :8] = 255  # a white stripe on the left
+    side = np.zeros((webcam.VIEW_HEIGHT, 10, 3), np.uint8)
+    mirrored = webcam.draw(frame, None, side)
+    plain = webcam.draw(frame, None, side, mirror=False)
+    width = mirrored.shape[1] - 10
+    assert mirrored[:, width - 5].mean() == 255 and mirrored[:, 5].mean() == 0
+    assert plain[:, 5].mean() == 255 and plain[:, width - 5].mean() == 0
