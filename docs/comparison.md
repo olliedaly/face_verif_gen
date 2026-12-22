@@ -42,8 +42,8 @@ different random starting points). A backbone with a loss is called a **combinat
 by both, such as IResNet-18 ArcFace.
 
 Both backbones form the cluster when trained with ArcFace loss, DINOv2 more weakly and less
-consistently across seeds than IResNet-18. Neither forms it when trained with softmax loss. So the
-cluster comes from the ArcFace loss, not from DINOv2's pretraining.
+consistently across seeds than IResNet-18. Neither forms it when trained with softmax loss. So in these
+experiments the cluster comes from the ArcFace loss, not from DINOv2's pretraining.
 
 ## Results on test
 
@@ -213,6 +213,65 @@ The same twelve models were measured in seven more ways, by `extras.py` and `rob
   clean length when shrunk to 8 pixels. The other three combinations' embeddings barely change
   length, except IResNet-18 softmax's under the grey square (0.68 of the clean length).
 
+## Further checks on val
+
+Both checks were made after the twelve models had been scored on test. They use val, and no setting was
+changed because of them.
+
+### Both photos blurred
+
+The degraded-photo test above degrades one photo of each pair. Here `blurred_pair.py` blurs both, with a
+Gaussian of standard deviation 4 pixels, and keeps val's thresholds for clean photos at FAR 1e-5.
+
+| Share of val's different-person pairs accepted | As is | Cohort normalisation |
+|---|---|---|
+| IResNet-18, softmax | 3.0% [2.5%, 3.7%] | 9.0% [7.9%, 9.8%] |
+| IResNet-18, ArcFace | 46% [34%, 52%] | 0.08% [0.03%, 0.14%] |
+
+The target is 0.001%. With cohort normalisation, IResNet-18 ArcFace's share is about 550 times lower but
+still about 80 times the target. IResNet-18 softmax's share is about 3 times higher.
+
+The README's Figure 2 shows two pairs of NASA portraits at the same threshold. These are the scores of
+every run, with accepted pairs in bold. Up to a standard deviation of 2 pixels, every run rejects the
+blurred pair with either scoring.
+
+| Loss, seed | Scoring | Threshold | Ride 1979 and 1984, clear | Ride and Resnik, 3 pixel blur | Ride and Resnik, 4 pixel blur | Ride and Resnik, 6 pixel blur |
+|---|---|---|---|---|---|---|
+| ArcFace,&nbsp;0 | As&nbsp;is | 0.81 | 0.75 | 0.24 | **0.86** | **0.98** |
+| ArcFace,&nbsp;0 | Cohort&nbsp;normalisation | 5.43 | **14.04** | −0.70 | 1.43 | 1.55 |
+| ArcFace,&nbsp;1 | As&nbsp;is | 0.81 | 0.70 | 0.38 | **0.90** | **0.96** |
+| ArcFace,&nbsp;1 | Cohort&nbsp;normalisation | 5.45 | **11.60** | 2.04 | 1.57 | 1.60 |
+| ArcFace,&nbsp;2 | As&nbsp;is | 0.86 | 0.68 | 0.32 | **0.90** | **0.98** |
+| ArcFace,&nbsp;2 | Cohort&nbsp;normalisation | 5.48 | **12.34** | 1.27 | 1.41 | 1.45 |
+| Softmax,&nbsp;0 | As&nbsp;is | 0.54 | **0.76** | 0.43 | **0.59** | **0.74** |
+| Softmax,&nbsp;0 | Cohort&nbsp;normalisation | 5.06 | **10.72** | 3.90 | **8.03** | **11.73** |
+| Softmax,&nbsp;1 | As&nbsp;is | 0.54 | **0.78** | 0.33 | 0.47 | **0.74** |
+| Softmax,&nbsp;1 | Cohort&nbsp;normalisation | 5.10 | **11.02** | 1.35 | **5.99** | **12.04** |
+| Softmax,&nbsp;2 | As&nbsp;is | 0.54 | **0.80** | 0.52 | **0.61** | **0.74** |
+| Softmax,&nbsp;2 | Cohort&nbsp;normalisation | 5.08 | **11.66** | **6.22** | **8.35** | **11.00** |
+
+### A public model trained on more people
+
+InsightFace releases a MobileFaceNet trained on WebFace600K, photos of about 600,000 people. Its
+[model zoo](https://github.com/deepinsight/insightface/tree/master/model_zoo) says its models are trained
+with a margin-based softmax loss unless stated otherwise. `public_model.py` scores it on val with the code
+that scores the twelve models. The other rows are the means of three seeds.
+
+| | UI tightness | UI share | TAR at FAR 1e-5, as is | TAR at FAR 1e-5, cohort normalisation |
+|---|---|---|---|---|
+| InsightFace MobileFaceNet | +0.12 | 2.0% | 71.5% | 72.9% |
+| IResNet-18, softmax | +0.29 | 1.2% | 42.6% | 44.7% |
+| IResNet-18, ArcFace | +0.72 | 100% | 1.5% | 52.9% |
+
+InsightFace's model doesn't form the cluster: a UI share of about 2% is what the unsure rule gives by
+chance. The model's network, training photos and loss settings all differ from IResNet-18 ArcFace's, so
+this doesn't show which of them prevents the cluster. Some of val's people may also be in WebFace600K,
+which would raise the model's TAR.
+
+Deng et al. found the cluster in ResNet-34, ResNet-50 and ResNet-101 models, trained on two other datasets
+(DeepGlint and IMDB) with four losses (CosFace, sub-center ArcFace, softmax with center loss, and
+L2-softmax). So neither a deeper network nor a different dataset prevents it on its own.
+
 ## Predictions against outcomes
 
 [predictions.md](../predictions.md) was committed before milestone M5 trained eleven of the twelve
@@ -241,7 +300,8 @@ than photos. The change is logged in predictions.md.
 
 - **One small dataset:** every model is trained and tested on CASIA-WebFace, which has about
   490,000 photos of 10,572 people, an estimated 9% to 13% of them filed under the wrong person.
-  Larger datasets may form the cluster differently.
+  Larger datasets may form the cluster differently: a public model trained on about 600,000 people
+  [doesn't form it](#a-public-model-trained-on-more-people).
 - **Mislabelled photos:** under softmax loss, the highest-scoring different-person pairs are
   mostly one person's photo filed under someone else (see
   [The cluster in each model](#the-cluster-in-each-model)), so softmax's TAR at FAR 1e-5 is
