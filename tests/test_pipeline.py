@@ -1,11 +1,14 @@
 """pipeline.py: finding, aligning and embedding a face in an ordinary photo."""
 
+import hashlib
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 import pytest
 from hydra import compose, initialize_config_dir
+from omegaconf import OmegaConf
 from PIL import Image
 
 from face_verif_gen import pipeline
@@ -16,6 +19,30 @@ with initialize_config_dir(config_dir=str(REPO / "configs"), version_base="1.3")
     CFG = compose(config_name="config")
 DETECTOR = REPO / CFG.pipeline.detector_cache / CFG.pipeline.detector_member
 LFW = REPO / CFG.eval.benchmarks.root / "lfw.bin"
+
+
+def test_from_pack_refuses_a_file_that_is_not_the_one_expected(tmp_path):
+    pack = tmp_path / "pack.zip"
+    with zipfile.ZipFile(pack, "w") as zf:
+        zf.writestr("model.onnx", b"weights")
+
+    def settings(cache: str, archive_sha256: str):
+        return OmegaConf.create(
+            {
+                "detector_url": pack.as_uri(),
+                "detector_archive_sha256": archive_sha256,
+                "detector_cache": str(tmp_path / cache),
+            }
+        )
+
+    right = hashlib.sha256(b"weights").hexdigest()
+    good = settings("good", pipeline.sha256(pack))
+    assert pipeline.from_pack(good, "model.onnx", right).read_bytes() == b"weights"
+    with pytest.raises(SystemExit):  # the pack isn't the one expected
+        pipeline.from_pack(settings("bad", "0" * 64), "model.onnx", right)
+    (tmp_path / "good" / "model.onnx").write_bytes(b"changed")
+    with pytest.raises(SystemExit):  # the file has changed since it was taken from the pack
+        pipeline.from_pack(good, "model.onnx", right)
 
 
 def test_similarity_recovers_a_known_move():

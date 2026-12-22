@@ -21,6 +21,9 @@ uv run python -m face_verif_gen.compare      # the twelve runs in configs/compar
 bash scripts/m6.sh val
 bash scripts/m6.sh test
 
+# InsightFace's public model, scored on val as the twelve runs are (downloads it)
+uv run python -m face_verif_gen.public_model out_dir=outputs/public_model/eval-val
+
 # M7: tag the photos, find the weakness on val, build each arm's added photos, retrain,
 # compare the arms on val, then once on test
 uv run python -m face_verif_gen.tags out_dir=outputs/m7                  # val
@@ -45,10 +48,11 @@ for version in edge edge-bn1 edge-bn1-int16; do bash scripts/m8.sh test $version
 bash scripts/webcam.sh   # compare two faces from the webcam, offline
 uv run python -m face_verif_gen.demo_page out_dir=outputs/demo   # build the web demo
 
-# The README's plots: the saved results drawn, the NASA photos scored (downloads them), and the
-# 8-bit rounding of the stem's channels
+# The README's plots: the saved results drawn, the NASA photos scored (downloads them), two pairs of
+# NASA portraits clear and blurred, and the 8-bit rounding of the stem's channels
 uv run python -m face_verif_gen.readme_figures out_dir=outputs/readme
 uv run python -m face_verif_gen.nasa_photos out_dir=outputs/readme
+uv run python -m face_verif_gen.blurred_pair out_dir=outputs/readme
 uv run python -m face_verif_gen.channel_rounding out_dir=outputs/readme
 cp outputs/readme/*.png outputs/readme/*.jpg docs/img/
 

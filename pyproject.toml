@@ -1,8 +1,10 @@
 [project]
 name = "face-verif-gen"
 version = "0.1.0"
-description = "Add your description here"
+description = "Face verification models: training, testing at strict thresholds, and an 8-bit version for the browser"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Ollie Daly", email = "olliedaly1995@gmail.com" }
 ]
