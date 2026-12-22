@@ -111,7 +111,7 @@ def heading(fig: plt.Figure, text: str) -> None:
 
 
 def draw_strict_thresholds(runs: list[dict], cfg: DictConfig, out: Path) -> None:
-    fig, ax = plt.subplots(figsize=(8, 4.8))
+    fig, ax = plt.subplots(figsize=(10, 6))
     heading(fig, "Same-person pairs accepted as the threshold gets stricter")
     for run in runs:
         as_is, fixed = tar_curves(run, "test", cfg.eval.cohort_k)

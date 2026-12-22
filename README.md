@@ -11,12 +11,12 @@ similar embeddings whoever they show. Cohort normalisation, which needs no retra
 
 ![webcam.py playing a video of NASA astronauts in place of the camera. Reid Wiseman is kept as photo 1 and again a few seconds later as photo 2: cosine 0.75, "same" from both models. Then Doug Wheelock is kept as photo 2: cosine 0.22, "different" from both. Embedding a face takes about 40 ms with the 32-bit model and 17 ms with the 8-bit model.](docs/img/webcam.gif)
 
-> **Figure 1.** webcam.py comparing two faces with the 32-bit model (FP32) and its 8-bit version
+> <sub>**Figure 1.** webcam.py comparing two faces with the 32-bit model (FP32) and its 8-bit version
 > (INT8), offline, each on one CPU thread. A public-domain
 > [NASA video](https://images.nasa.gov/details/Artemis%20Media%20Resource-Interview%20Soundbites)
 > plays in place of the camera. Two moments of Reid Wiseman give a cosine of 0.75 and the answer
 > "same"; Wiseman and Doug Wheelock give 0.22, "different". The answers use thresholds that accept 1
-> in 1,000 and 1 in 10,000 pairs of different people.
+> in 1,000 and 1 in 10,000 pairs of different people.</sub>
 
 **[Try it with your webcam](https://olliedaly.github.io/face_verif_gen/)**. It runs in your browser,
 so the camera's pictures stay on your device.
@@ -29,20 +29,20 @@ with cohort normalisation.
 
 ![Two pairs of NASA portraits with one model's answers. Left: Sally Ride in 1979 and in 1984, both clear. As trained, the cosine is 0.75, below the threshold of 0.81, so the pair is wrongly rejected. With cohort normalisation, the score is 14.0, above the threshold of 5.4, so it is correctly accepted. Right: Sally Ride and Judith Resnik, both blurred. As trained, the cosine is 0.86 and the pair is wrongly accepted. With cohort normalisation, the score is 1.4 and it is correctly rejected.](docs/img/blurred_pair.jpg)
 
-> **Figure 2.** Two pairs of NASA portraits compared by IResNet-18 ArcFace, at the threshold that
+> <sub>**Figure 2.** Two pairs of NASA portraits compared by IResNet-18 ArcFace, at the threshold that
 > accepts 1 in 100,000 pairs of different people. All three training runs give these answers, and the
 > scores are from one of them. With softmax loss, two of the three runs also accept the blurred pair as
 > trained, and all three do with cohort normalisation. The portraits are of Ride in
 > [1979](https://commons.wikimedia.org/wiki/File:Sally_Ride_1979.jpg) and
 > [1984](<https://commons.wikimedia.org/wiki/File:Sally_Ride_(1984).jpg>), and Resnik in
-> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).
+> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).</sub>
 
 ![Share of same-person pairs accepted as the threshold gets stricter. With ArcFace loss it falls from 74% at 1 in 1,000 different-person pairs accepted to under 1% at 1 in 100,000. With softmax loss it falls from 70% to 44%, and with ArcFace loss and cohort normalisation from 75% to 55%.](docs/img/strict_thresholds.png)
 
-> **Figure 3.** The share of same-person test pairs IResNet-18 accepts as the threshold gets
+> <sub>**Figure 3.** The share of same-person test pairs IResNet-18 accepts as the threshold gets
 > stricter, one line per training run, three per loss. The green lines are the ArcFace runs with
 > cohort normalisation. Here each threshold is set on the test people, so at 1 in 100,000 the orange
-> lines show under 1%. The text sets thresholds beforehand on other people, which gives 1.7%.
+> lines show under 1%. The text sets thresholds beforehand on other people, which gives 1.7%.</sub>
 
 With cohort normalisation, the ArcFace model did worst on pairs whose two photos' head turns differ by
 40° or more, rejecting **69.4%** of them at 1 in 10,000. Retraining it with about 10 extra photos of
@@ -78,12 +78,12 @@ softmax model.
 
 ![Distribution of cosines for three kinds of pair. With ArcFace loss, pairs of unreadable photos of different people score higher than most same-person pairs, and the threshold is 0.87. With softmax loss they score close to other different-person pairs, and the threshold is 0.55.](docs/img/unreadable_pairs.png)
 
-> **Figure 4.** The cosines of three kinds of test pair, for one run with each loss. A curve is high
+> <sub>**Figure 4.** The cosines of three kinds of test pair, for one run with each loss. A curve is high
 > where many pairs of its kind have that cosine, and pairs further right look more alike to the
 > model. Pairs to the right of the dashed line are accepted. The line is the threshold that accepts
 > 1 in 100,000 different-person pairs, so ideally the purple curve lies to its right and the other
 > two to its left. All curves are drawn at the same height, which hides how few red pairs there are:
-> with ArcFace loss, 19,260 of the 177 million different-person pairs.
+> with ArcFace loss, 19,260 of the 177 million different-person pairs.</sub>
 
 With ArcFace loss, the red curve reaches further right than the purple one and pushes the threshold up to
 0.87. The pairs the ArcFace models wrongly accept at this threshold involve only about 100 test photos,
@@ -135,9 +135,9 @@ average of each photo's 300 closest matches among the training photos.
 
 ![Distribution of scores after cohort normalisation for the same three kinds of pair. With ArcFace loss, pairs of unreadable photos of different people now score about 1, below the threshold of 5.4, which accepts 55% of same-person pairs. With softmax loss the threshold is 5.1 and accepts 47%.](docs/img/unreadable_pairs_normalised.png)
 
-> **Figure 5.** The pairs of Figure 4 after cohort normalisation, with the score in place of the
+> <sub>**Figure 5.** The pairs of Figure 4 after cohort normalisation, with the score in place of the
 > cosine. It reads the same way: pairs to the right of the dashed line are accepted, and the line is
-> again the threshold that accepts 1 in 100,000 different-person pairs.
+> again the threshold that accepts 1 in 100,000 different-person pairs.</sub>
 
 An unreadable photo also matches many training photos of strangers closely, so its high cosine with
 another unreadable photo no longer stands out. With ArcFace loss, the red pairs move from above most
@@ -164,12 +164,12 @@ cohort normalisation.
 
 ![Left: the share of same-person pairs rejected, without and with generated turned heads, by difference in head turn. It falls from 24.5% to 24.2% under 10°, 32.1% to 31.6% at 10° to 20°, 40.4% to 39.7% at 20° to 30°, 51.3% to 50.0% at 30° to 40°, and 69.4% to 66.5% at 40° or more. Right: the change at 40° or more is −2.8 percentage points with generated turned heads, −0.1 with generated heads facing the camera, and +3.5 with real turned photos repeated.](docs/img/turned_heads.png)
 
-> **Figure 6.** The share of same-person test pairs that IResNet-18 ArcFace rejects, where lower is
+> <sub>**Figure 6.** The share of same-person test pairs that IResNet-18 ArcFace rejects, where lower is
 > better. Left: the model trained without added photos against the one trained with generated turned
 > heads, for pairs grouped by the difference in head turn between their two photos. Right: the
 > change at 40° or more for each kind of photo added to training, where below 0 is an improvement.
 > Dots and bars are the mean of three runs, and vertical lines are 95% intervals. The threshold
-> accepts 1 in 10,000 different-person pairs.
+> accepts 1 in 10,000 different-person pairs.</sub>
 
 With the generated turned heads, the model rejects fewer same-person pairs in every group. The gain is
 largest at 40° or more, 2.8 percentage points. Adding the same number of generated photos facing the
@@ -184,12 +184,12 @@ Sally Ride and Judith Resnik.
 
 ![Two rows of photos, one for each astronaut, in order of head turn, with the decisions of three runs under each. Without and with generated turned heads, the runs accept nearly every photo with the head turned up to 45° and reject most photos turned further. With them, one more run accepts the photo of Ride turned 55°, and one more the photo of Resnik turned 47°.](docs/img/nasa_photos.jpg)
 
-> **Figure 7.** Each photo compared with the portrait of the same astronaut on the left, in order of
+> <sub>**Figure 7.** Each photo compared with the portrait of the same astronaut on the left, in order of
 > how far the head is turned. Each circle is the decision of one of three training runs: filled if
 > it accepts the two photos as the same person, which is correct, and open if it rejects them. The
 > upper row of circles is IResNet-18 ArcFace trained without added photos, and the lower row is
 > trained with generated turned heads. Both use cohort normalisation, and the threshold accepts 1 in
-> 10,000 different-person pairs, as in Figure 6.
+> 10,000 different-person pairs, as in Figure 6.</sub>
 
 With the generated turned heads, two more decisions are correct, for the photos turned 55° and 47°, and none
 is lost. Over all 100 same-person pairs of these photos, the three runs accept 80, 79 and 79 without the
@@ -220,11 +220,11 @@ measured on one of the three training runs.
 
 ![Channel 34 for one photo. In 32 bits it shows the face. In 8 bits it is blank, because every value is rounded to 0. In 16 bits it shows the face again.](docs/img/channel_rounding.png)
 
-> **Figure 8.** Channel 34 for the photo on the left. Each blue square is the channel's 112 × 112
+> <sub>**Figure 8.** Channel 34 for the photo on the left. Each blue square is the channel's 112 × 112
 > grid, one value per pixel: white is 0 and darker blue is higher, on one scale for all three
 > squares. The channel's values are higher where the photo is darker, so the face is visible in it.
 > The first blue square shows the values as computed, the second after rounding to 8 bits, where
-> every value becomes 0 and the face is lost, and the third after rounding to 16 bits.
+> every value becomes 0 and the face is lost, and the third after rounding to 16 bits.</sub>
 
 In 8 bits, all 64 channels share one set of 256 evenly spaced levels. Some channels reach ±20, so the
 levels are 0.154 apart. Channel 34's values lie between 0.025 and 0.065, closer to 0 than to the next
@@ -242,13 +242,13 @@ normalisation.
 |---|---|
 | ![The web demo given two photos of Sally Ride. Cosine 0.750, and the answer is "same" at both thresholds.](docs/img/demo_same.png) | ![The web demo given a photo of Sally Ride and one of Judith Resnik. Cosine −0.017, and the answer is "different" at both thresholds.](docs/img/demo_different.png) |
 
-> **Figure 9.** The web demo's answers for two pairs of faces. The cosine, from −1 to 1, says how
+> <sub>**Figure 9.** The web demo's answers for two pairs of faces. The cosine, from −1 to 1, says how
 > alike the model finds photo 1 and photo 2. The two answers, "same" or "different", use a looser
 > and a stricter threshold, which accept 1 in 1,000 and 1 in 10,000 pairs of different people. The
 > column name, int8, is the model's 8-bit version. The faces are NASA portraits, used in place of a
 > camera: Sally Ride in [1979](https://commons.wikimedia.org/wiki/File:Sally_Ride_1979.jpg) and
 > [1984](<https://commons.wikimedia.org/wiki/File:Sally_Ride_(1984).jpg>), and Judith Resnik in
-> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).
+> [1978](https://commons.wikimedia.org/wiki/File:Judith_A._Resnik,_official_portrait.jpg).</sub>
 
 [Channel 34 in full, and the fixes compared](docs/quantisation.md#channel-34)
 
