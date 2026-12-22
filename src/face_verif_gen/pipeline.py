@@ -146,9 +146,10 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def detector(pc: DictConfig) -> Path:
-    """The detector's file, downloaded and checked the first time."""
-    path = Path(pc.detector_cache) / pc.detector_member
+def from_pack(pc: DictConfig, member: str, expected: str) -> Path:
+    """One file of InsightFace's buffalo_s pack, downloaded the first time. Its sha256 must be
+    expected."""
+    path = Path(pc.detector_cache) / member
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         archive = path.parent / Path(pc.detector_url).name
@@ -158,10 +159,15 @@ def detector(pc: DictConfig) -> Path:
         if sha256(archive) != pc.detector_archive_sha256:
             raise SystemExit(f"{archive} isn't the file expected: delete it and run again")
         with zipfile.ZipFile(archive) as zf:
-            path.write_bytes(zf.read(pc.detector_member))
-    if sha256(path) != pc.detector_sha256:
+            path.write_bytes(zf.read(member))
+    if sha256(path) != expected:
         raise SystemExit(f"{path} isn't the file expected: delete it and run again")
     return path
+
+
+def detector(pc: DictConfig) -> Path:
+    """The face detector's file."""
+    return from_pack(pc, pc.detector_member, pc.detector_sha256)
 
 
 def model_settings(results: Path) -> dict:
