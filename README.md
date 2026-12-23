@@ -44,11 +44,13 @@ with cohort normalisation.
 > cohort normalisation. Here each threshold is set on the test people, so at 1 in 100,000 the orange
 > lines show under 1%. The text sets thresholds beforehand on other people, which gives 1.7%.</sub>
 
-Error rates differ between demographic groups. At a threshold set to accept 1 in 10,000 pairs of
-different people, the ArcFace model with cohort normalisation accepts **1 in 42** pairs of different
-Asian women and **1 in 33** pairs of different Indian women, against 1 in 1,229 pairs of different White
-men. The photos are from [BFW](https://arxiv.org/abs/2002.06483), a dataset of 800 people in eight groups
-of equal size.
+All four models trained here, two networks with each of the two losses, are less accurate for Asian,
+Black and Indian people than for White men, at every threshold tested. With 1 in 10,000 pairs of
+different people accepted in every group, the best model rejects **35%** of White men's same-person pairs
+and **79%** of Asian women's. With one threshold for everyone, it accepts pairs of different Asian women
+29 times as often as pairs of different White men. Photo quality doesn't explain the gap, and cohort
+normalisation doesn't close it. The photos are from [BFW](https://arxiv.org/abs/2002.06483), a dataset of
+800 people in eight groups of equal size.
 
 With cohort normalisation, the ArcFace model did worst on pairs whose two photos' head turns differ by
 40° or more, rejecting **69.4%** of them at 1 in 10,000. Retraining it with about 10 extra photos of
@@ -161,41 +163,53 @@ trained and 9% with cohort normalisation ([results of each run](docs/comparison.
 ### Error rates by demographic group
 
 [BFW](https://arxiv.org/abs/2002.06483) has 25 photos of each of 800 people, 100 people in each of eight
-groups named by its authors. Every pair of photos within a group was scored, with one threshold for all
-eight groups. People who are also in the training dataset were left out, and so were photos that may be
-filed under the wrong person.
+groups named by its authors. Every pair of photos within a group was scored. People who are also in the
+training dataset were left out, and so were photos that may be filed under the wrong person.
 
-These are the rates of IResNet-18 ArcFace with cohort normalisation, averaged over three training runs. The
-threshold accepts 1 in 10,000 different-person pairs of the development set. Those pairs are of any two
-people, while BFW's here are always of two people from one group, so each rate is compared with White
-men's and not with 1 in 10,000.
+To compare the groups by one number, each group was given a threshold of its own, at which 1 in 10,000 of
+its different-person pairs are accepted. The table shows the share of same-person pairs then rejected by
+IResNet-18 ArcFace with cohort normalisation, which rejects the fewest of the four models in every group.
 
-| Group | Different-person pairs accepted | Against White men | Same-person pairs rejected | Against White men, in percentage points |
-|---|---|---|---|---|
-| White&nbsp;men | 1 in 1,229 |  | 22.5% |  |
-| White&nbsp;women | 1 in 1,703 | no clear difference | 31.2% | +8.7 |
-| Black&nbsp;men | 1 in 117 | 11 times | 27.5% | +5.0 |
-| Black&nbsp;women | 1 in 300 | 4 times | 28.9% | +6.4 |
-| Indian&nbsp;men | 1 in 160 | 8 times | 20.4% | no clear difference |
-| Indian&nbsp;women | 1 in 33 | 37 times | 18.7% | no clear difference |
-| Asian&nbsp;men | 1 in 117 | 11 times | 29.3% | +6.8 |
-| Asian&nbsp;women | 1 in 42 | 29 times | 32.8% | +10.3 |
+A deployed system has one threshold for everyone. The last column uses one, set to accept 1 in 10,000
+different-person pairs of the development set. Those pairs are of any two people, while BFW's are always
+of two people from one group, so each rate is compared with White men's and not with 1 in 10,000. The
+shares of the training photos are estimates.
 
-A difference is given only if its 95% interval excludes no difference and all three runs agree on its
-direction, both with and without the photos that may be misfiled. This rule was written before any model
-was scored on BFW.
+| Group | Share of training photos | Same-person pairs rejected, with a threshold for each group | Different-person pairs accepted, with one threshold for all groups |
+|---|---|---|---|
+| White&nbsp;men | 45.0% | 34.8% | 1 in 1,229 |
+| White&nbsp;women | 37.8% | 42.2% | no clear difference from White men's |
+| Black&nbsp;men | 5.0% | 62.7% | 11 times as often as White men's |
+| Black&nbsp;women | 3.9% | 54.0% | 4 times as often as White men's |
+| Indian&nbsp;men | 2.3% | 45.8% | 8 times as often as White men's |
+| Indian&nbsp;women | 3.3% | 58.2% | 37 times as often as White men's |
+| Asian&nbsp;men | 1.3% | 61.7% | 11 times as often as White men's |
+| Asian&nbsp;women | 1.3% | 78.7% | 29 times as often as White men's |
 
-All four models accept different-person pairs of Asian, Black and Indian people more often than White
-men's, by a factor of 3 to 119, both as trained and with cohort normalisation. This is still true when
-every pair with an unreadable photo is rejected, so unreadable photos don't explain it. White women's
-different-person pairs aren't accepted more often, but their same-person pairs are rejected more often in
-every case, by 8 to 10 percentage points.
+The six Asian, Black and Indian groups have more same-person pairs rejected than White men in all four
+models, as trained and with cohort normalisation, whether 1 in 10, 100, 1,000 or 10,000 different-person
+pairs are accepted. In each of these 192 comparisons, the 95% interval excludes no difference and all
+three training runs agree, both with and without the photos that may be misfiled.
 
-In the table, Black and Asian people have higher rates of both errors than White men. A stricter threshold
-for one of these groups would accept fewer different-person pairs but reject even more same-person pairs, so
-separate thresholds couldn't bring both rates to White men's level.
+With one threshold for all groups, all four models also accept the six groups' different-person pairs
+more often than White men's, by a factor of 3 to 119. That comparison, and the rule for what counts as a
+difference, were written down before any model was scored on BFW. The comparison with a threshold for
+each group was added after its results were seen.
 
-[All four models, the 95% intervals and the web demo's rates](docs/groups.md)
+Photo quality doesn't explain the gap. The comparisons were repeated with only the sharper half of the
+photos, with only faces large enough not to need enlarging, and with only photos that another model
+recognises. In 575 of these 576 cases, the group still has more pairs rejected than White men. Cohort
+normalisation doesn't close the gap. Without it, the same model rejects 38.2% of White men's same-person
+pairs and 82.1% of Asian women's.
+
+The training photos may be part of the cause. An estimated 83% of them show White people, who have the
+fewest pairs rejected. But the shares don't predict the order of the other six groups: more photos show
+Black men than Indian men, and Black men have more pairs rejected. When [Wang et
+al.](https://arxiv.org/abs/1812.00194) trained a model on as many people from each of four groups, the
+gaps in accuracy shrank but didn't close.
+
+[All four models, the 95% intervals, the estimate of the training photos and the web demo's
+rates](docs/groups.md)
 
 ### Turned heads and generated photos
 
@@ -302,10 +316,10 @@ normalisation.
 
 - Every model is trained on one dataset, which the 1,000 test people also come from. An estimated 9% to
   13% of its photos are filed under the wrong person.
-- The test on demographic groups doesn't show why the error rates differ. An estimated 84.5% of the
-  training photos show Caucasian people ([datasheet](docs/casia_datasheet.md#demographic-skew)), but no
-  model was trained on equal numbers of photos from each group to compare with. With 85 to 100 people in
-  each group, the ratios are also uncertain. The 95% interval for Asian women's 29 is 17 to 52.
+- The test on demographic groups doesn't show why the error rates differ. An estimated 83% of the
+  training photos show White people ([how](docs/groups.md#groups-in-the-training-photos)), but no model
+  was trained on equal numbers of photos from each group to compare with. With 85 to 100 people in each
+  group, the rates are also uncertain. The 95% interval for Asian women's 29 times is 17 to 52.
 - DINOv2 and IResNet-18 were trained with different recipes, so differences between the two networks
   may not come from the networks themselves.
 - The explanation of how ArcFace's margin causes the failure comes from the loss's formula and the
@@ -325,7 +339,7 @@ Each page below lists the limits of its own experiments.
 | Page | Contents |
 |---|---|
 | [docs/comparison.md](docs/comparison.md) | The twelve models: both losses defined, all results, why ArcFace loss has this effect, training recipes |
-| [docs/groups.md](docs/groups.md) | Error rates for eight demographic groups: how they were measured, all four models, the web demo |
+| [docs/groups.md](docs/groups.md) | Error rates for eight demographic groups: all four models, photo quality, the groups in the training photos, the web demo |
 | [docs/turned_heads.md](docs/turned_heads.md) | Finding the weakness, making the photos, results for each way of retraining |
 | [docs/quantisation.md](docs/quantisation.md) | The 8-bit model: the most sensitive operation, the fixes tried, accuracy, size and speed |
 | [predictions.md](predictions.md) | What I expected, written before training, and a log of every change of plan |

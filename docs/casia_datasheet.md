@@ -50,9 +50,11 @@ numbers to line up. They are small: 7 of the 68,501 val and test images, and 2 o
 
 ## Demographic skew
 
-- CASIA has no demographic labels. The RFW authors
-  ([Wang et al., ICCV 2019](https://arxiv.org/abs/1812.00194)) estimated its photos as 84.5%
-  Caucasian, 11.3% African, 2.6% Asian and 1.6% Indian.
+- CASIA has no demographic labels. [This project's estimate](groups.md#groups-in-the-training-photos)
+  for its training photos is 82.8% White, 9.0% Black, 5.7% Indian and 2.6% Asian, and 46.4%
+  women.
+- The RFW authors ([Wang et al., ICCV 2019](https://arxiv.org/abs/1812.00194)) estimated its photos as
+  84.5% Caucasian, 11.3% African, 2.6% Asian and 1.6% Indian.
 - They measured the effect too: ArcFace trained on CASIA scored 92.2% on RFW's Caucasian pairs
   and 84.0–88.0% on the other three groups.
 - The photos are press and film shots: mostly posed and professionally lit. Expect worse

@@ -769,3 +769,11 @@ tables.
 
 - **2026-12-23:** `bfw.py` can now also score an 8-bit model made by `edge.py`. It was run on the web
   demo's model, for the rates on the demo's page and in docs/groups.md.
+- **2026-12-23, after the result was seen:** two parts were added. docs/groups.md has their results.
+  - `bfw_same_far.py` gives each group a threshold of its own, so that every group has the same FAR, and
+    compares their FNMRs. With one threshold, a group's FNMR also depends on how strict the threshold is
+    for it, so the FNMR result above doesn't show whether a model is less accurate for a group. It uses
+    the rule above, at four FARs. It also repeats the comparison on the sharper half of the photos, on
+    faces that weren't enlarged, and on photos that InsightFace's public model identifies.
+  - `training_groups.py` estimates each group's share of the training photos, to compare the shares with
+    the error rates.
