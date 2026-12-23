@@ -50,13 +50,15 @@ numbers to line up. They are small: 7 of the 68,501 val and test images, and 2 o
 
 ## Demographic skew
 
-- CASIA has no demographic labels, so this project can't measure skew itself. The RFW authors
+- CASIA has no demographic labels. The RFW authors
   ([Wang et al., ICCV 2019](https://arxiv.org/abs/1812.00194)) estimated its photos as 84.5%
   Caucasian, 11.3% African, 2.6% Asian and 1.6% Indian.
 - They measured the effect too: ArcFace trained on CASIA scored 92.2% on RFW's Caucasian pairs
   and 84.0–88.0% on the other three groups.
 - The photos are press and film shots: mostly posed and professionally lit. Expect worse
   results on phone selfies than the benchmarks suggest.
+- This project's models are compared on eight groups in [groups.md](groups.md), with the photos of
+  [BFW](#bfw).
 
 ## Overlap with benchmarks
 
@@ -98,7 +100,8 @@ numbers to line up. They are small: 7 of the 68,501 val and test images, and 2 o
 
 Balanced Faces in the Wild ([Robinson et al., CVPR Workshops 2020](https://arxiv.org/abs/2002.06483))
 is a test set for comparing error rates between demographic groups. `bfw.py` downloads and scores it,
-and [predictions.md](../predictions.md#bfw) says what is measured and when a difference counts.
+[predictions.md](../predictions.md#bfw) says what is measured and when a difference counts, and
+[groups.md](groups.md) has the results.
 
 - **Contents:** 25 photos of each of 800 people, 100 people in each of eight groups. The groups are
   Asian, Black, Indian and White women and men, as its authors name them. `bfw.py` uses the photos

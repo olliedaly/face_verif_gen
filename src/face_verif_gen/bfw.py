@@ -17,9 +17,12 @@ InsightFace's public model, trained on other photos, first finds what to leave o
 A difference counts if its interval excludes no difference and every run agrees on its direction,
 both without the doubtful photos and with them (predictions.md, "BFW").
 
+A run can also be a folder edge.py wrote, whose int8.onnx is then scored.
+
 Writes <out_dir>/bfw.md and bfw.json.
 
   uv run python -m face_verif_gen.bfw out_dir=outputs/bfw
+  uv run python -m face_verif_gen.bfw "compare.runs=[<run>/edge-bn1-int16]" out_dir=outputs/bfw_int8
 """
 
 import io
@@ -64,6 +67,7 @@ PHOTOS, FACES = "bfw-faces-noncrop.zip", "bfw-face-detections-table.pkl"
 LANDMARKS = ("left_eye", "right_eye", "nose", "mouth_left", "mouth_right")  # in TEMPLATE's order
 SETS = ("without doubtful photos", "all photos")  # the report shows the first
 SCORINGS = dict(zip(FIXES, ("As trained", "Unsure rule", "Cohort normalisation"), strict=True))
+MARKS = {"higher": "▲ ", "lower": "▼ ", None: ""}  # put before a difference that counts
 
 
 class NumberUnpickler(ArrayUnpickler):
@@ -260,7 +264,8 @@ def run_rates(
     changed = [key for key in EMBEDDING_SETTINGS if saved["settings"][key] != ev[key]]
     if changed:
         raise SystemExit(f"{folder}: evaluated with other settings: {', '.join(changed)}")
-    ev.weights = str(weights_in(folder))
+    int8 = folder / "int8.onnx"
+    ev.weights = str(int8 if int8.exists() else weights_in(folder))
     model = load_model(cfg).to(device).eval()
     everyone = embed(model, photos, range(len(photos)), device, ev.batch_size)
     direction = unsure_direction(saved["train ruined"].to(device))
@@ -354,7 +359,7 @@ def compare_groups(runs: list[dict], rates: list[dict], cfg: DictConfig) -> list
 
 
 def show(row: dict) -> str:
-    """A rate, then its comparison with the reference group, in bold if it counts: a FAR's as a
+    """A rate, then its comparison with the reference group, marked if it counts: a FAR's as a
     ratio, an FNMR's in percentage points."""
     is_far, versus = row["measure"] == "FAR", row["against reference"]
     rate = f"{row['mean']:.1e}" if is_far else f"{row['mean']:.1%}"
@@ -367,8 +372,8 @@ def show(row: dict) -> str:
         return f"{round(100 * x, 1) + 0.0:+.1f}"  # + 0.0 so that none shows as -0.0
 
     low, high = versus["95% interval"]
-    text = f"{form(versus['value'])}{'×' * is_far} [{form(low)}, {form(high)}]"
-    return f"{rate}, " + (f"**{text}**" if row["counts"] else text)
+    interval = f"[{form(low)}, {form(high)}]"
+    return f"{rate}, {MARKS[row['counts']]}{form(versus['value'])}{'×' * is_far} {interval}"
 
 
 def report(summary: dict) -> str:
@@ -390,8 +395,9 @@ def report(summary: dict) -> str:
         f"person's. Everyone else's is {summary['highest cosine of the others']:.2f} or less.",
         "",
         f"Each rate is the mean of a model's runs. After it is its comparison with {reference}, "
-        "with a 95% interval over people. It is in bold if the interval excludes no difference and "
-        "every run agrees on the direction, both without the doubtful photos and with them.",
+        "with a 95% interval over people. ▲ marks a rate that counts as higher, and ▼ one that "
+        "counts as lower: the interval excludes no difference and every run agrees on the "
+        "direction, both without the doubtful photos and with them.",
     ]
     rows = {
         (r["measure"], r["FAR target"], r["combination"], r["group"], r["fix"]): r

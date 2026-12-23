@@ -749,3 +749,23 @@ Asian women the highest. The pilot says nothing about FNMR.
   collections, which can change FAR on its own. Only groups within BFW are compared.
 - **Hard photos among the doubtful ones.** Leaving them out lowers a group's FNMR, most where there
   are most of them. So a real FNMR difference can be missed.
+
+## Result
+
+`bfw.py`, run on 2026-12-23, written to `outputs/bfw/bfw.md`. [docs/groups.md](docs/groups.md) has the
+tables.
+
+- **FAR:** 48 of the 56 main comparisons count, all as higher. They are the six Asian, Black and
+  Indian groups in every combination, as trained and with cohort normalisation, at 3.1 to 119 times
+  White men's FAR. The same six groups count in every combination under the unsure rule too, so the
+  differences are put down to the groups' faces. White women's eight don't count.
+- **FNMR:** 27 of the 56 count. White women's FNMR is higher than White men's in all eight, by 8.3 to
+  10.4 points. It is also higher for Asian women in six, Black women in four, Black men in three and
+  Asian men in two. For Indian women it is lower in four, as trained in every combination.
+- **Against the pilot:** all six groups do have a higher FAR than White men. Asian women don't have
+  the highest: Indian women do in six of the eight cases.
+
+## Change after the result
+
+- **2026-12-23:** `bfw.py` can now also score an 8-bit model made by `edge.py`. It was run on the web
+  demo's model, for the rates on the demo's page and in docs/groups.md.

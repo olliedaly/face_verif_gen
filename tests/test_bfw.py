@@ -357,10 +357,11 @@ def test_a_far_resting_on_few_errors_is_not_compared(few):
 
 def test_show():
     rows = compared()
-    assert bfw.show(rows["FNMR", CLEAR]).startswith("40.0%, **+10.0 [")
-    assert bfw.show(rows["FAR", CLEAR]).startswith("5.0e-03, **5.00× [4.")
-    # Bold is for a difference that counts, not for one that holds in this photo set only.
-    assert "**" not in bfw.show(compared(fnmr=(0.4, 0.3))["FNMR", CLEAR])
+    assert bfw.show(rows["FNMR", CLEAR]).startswith("40.0%, ▲ +10.0 [")
+    assert bfw.show(rows["FAR", CLEAR]).startswith("5.0e-03, ▲ 5.00× [4.")
+    assert bfw.show(compared(fnmr=(0.2, 0.2))["FNMR", CLEAR]).startswith("20.0%, ▼ -10.0 [")
+    # A mark is for a difference that counts, not for one that holds in this photo set only.
+    assert bfw.show(compared(fnmr=(0.4, 0.3))["FNMR", CLEAR]).startswith("40.0%, +10.0 [")
     versus = {"value": -0.0002, "95% interval": [-0.01, 0.12]}
     row = {"measure": "FNMR", "mean": 0.25, "against reference": versus, "counts": None}
     assert bfw.show(row) == "25.0%, +0.0 [-1.0, +12.0]"
@@ -525,6 +526,15 @@ def test_run_end_to_end(small_bfw, monkeypatch):
         assert f"| IResNet-18 ArcFace | Asian men | {cells[CLEAR]} |" in text
         assert cells[ALL] not in text
     assert json.loads((out / "bfw.json").read_text()) == summary
+
+
+def test_an_edge_folder_is_scored_with_its_int8_model(small_bfw, monkeypatch):
+    read, load = [], bfw.load_model
+    monkeypatch.setattr(bfw, "load_model", lambda cfg: read.append(cfg.eval.weights) or load(cfg))
+    run, edge = map(Path, small_bfw.compare.runs)
+    (edge / "int8.onnx").touch()
+    bfw.run(small_bfw)
+    assert read == [str(run / "model.pt"), str(edge / "int8.onnx")]
 
 
 def test_run_refuses_embeddings_made_with_other_settings(small_bfw):
