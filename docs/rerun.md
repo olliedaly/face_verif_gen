@@ -48,6 +48,9 @@ for version in edge edge-bn1 edge-bn1-int16; do bash scripts/m8.sh test $version
 bash scripts/webcam.sh   # compare two faces from the webcam, offline
 uv run python -m face_verif_gen.demo_page out_dir=outputs/demo   # build the web demo
 
+# Error rates by demographic group on BFW (downloads it, 1.4 GB)
+uv run python -m face_verif_gen.bfw out_dir=outputs/bfw
+
 # The README's plots: the saved results drawn, the NASA photos scored (downloads them), two pairs of
 # NASA portraits clear and blurred, and the 8-bit rounding of the stem's channels
 uv run python -m face_verif_gen.readme_figures out_dir=outputs/readme

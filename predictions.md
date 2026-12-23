@@ -656,3 +656,96 @@ check was made on val only; test was not scored again.
   - A third arm, turned-real, was added, and each arm is trained with 3 seeds rather than once.
 - **2026-12-08, after the val results and before test was opened:** the comparison was given
   95% intervals over resampled people (`arms.py`). Test was then run once with it unchanged.
+
+# BFW
+
+Written on 2026-12-23, before any model here was scored on BFW. The code is `bfw.py`.
+
+## Aim
+
+Measure whether the twelve M5 models make more errors on some demographic groups than on others, as
+trained and with each fix.
+
+## Data
+
+- BFW ([datasheet](docs/casia_datasheet.md#bfw)): 25 photos of each of 800 people, 100 people in
+  each of eight groups. The groups are Asian, Black, Indian and White women and men, as its authors
+  name them.
+- Photos are aligned with the authors' landmarks, as the training photos were. The 329 photos in
+  which their detector found no face are left out.
+- **People also in CASIA are left out.** The models were trained on some of them, so they would make
+  fewer errors there. InsightFace's public model, which was trained on other photos, finds 45: their
+  mean embedding in BFW has a cosine of 0.69 or more with a CASIA person's. For everyone else it is
+  0.53 or less. That leaves 85 to 100 people in each group.
+- **Doubtful photos:** 563 of the 18,559 photos left are closer, by the same public model, to another
+  BFW person's mean embedding than to their own person's. Some are filed under the wrong name, and
+  others are only hard to recognise. They are 0.9% of White men's photos and 4.9% of Asian women's,
+  so wrong names alone could look like a difference between groups. The rates reported are without
+  them, and a difference has to show with them too.
+- Every pair of photos within a group is scored. Without the doubtful photos, that is 24,000 to 27,400
+  same-person pairs and 2.1 to 2.8 million different-person pairs in each group. Pairs of people from
+  two groups aren't scored.
+
+## Scoring
+
+- **Threshold:** each run keeps the thresholds set on val, at FAR 1e-3 and 1e-4, and uses the same
+  ones for all eight groups. Nothing is chosen on BFW. FAR 1e-5 isn't used, because at that rate a
+  group would have only 20 to 30 false accepts.
+- **FAR**, the share of a group's different-person pairs accepted, is compared as a ratio: the
+  group's FAR divided by White men's.
+- **FNMR**, the share of a group's same-person pairs rejected, is compared as a difference in
+  percentage points: the group's FNMR minus White men's.
+- White men are the reference because most of the training photos are of White people: 84.5%, against
+  11.3% African, 2.6% Asian and 1.6% Indian, by the
+  [RFW authors' estimate](https://arxiv.org/abs/1812.00194).
+- Both comparisons use the mean of a combination's three runs. Their 95% intervals come from 1,000
+  resamples of each group's people, the same resamples for every run.
+
+## Rule
+
+- A difference counts if its 95% interval excludes no difference (a ratio of 1, or 0 points) and all
+  three runs agree on its direction, both without the doubtful photos and with them.
+- FARs are compared only if both groups average at least 30 false accepts a run.
+- The main comparisons are at FAR 1e-4, as trained and with cohort normalisation. FAR 1e-3 and the
+  unsure rule are reported beside them.
+- **Unreadable photos:** as trained, the ArcFace models accept many pairs of them. On val at FAR
+  1e-4, 86% of the different-person pairs that IResNet-18 ArcFace accepts contain a photo the unsure
+  rule flags, and 13% of DINOv2 ArcFace's. A group with more of these photos has a higher FAR,
+  whoever is in it. So a FAR difference is put down to the groups' faces only if it also counts under
+  the unsure rule, which rejects every such pair.
+- **What chance alone does:** BFW's 755 people were shuffled into eight random groups of the same
+  sizes 210 times, so no group should differ. A difference still counted in 2.7% to 5.0% of the FAR
+  comparisons and 2.5% to 4.2% of the FNMR comparisons, depending on the model. There are 56 main
+  comparisons of each kind, so about two of each would count by chance. They come together, because
+  all seven groups are compared with the same 95 White men: no main FAR comparison counted in 60% of
+  the shuffles, and nine or more did in 5%. FNMR was much the same.
+- **What it would miss:** in the shuffles, the 95% interval typically reached a factor of 1.6 to 1.9
+  either way for FAR at 1e-3, a factor of 1.9 to 3.1 at 1e-4, and 4 to 6 points either way for FNMR.
+  So a difference that doesn't count isn't evidence that two groups have the same error rate.
+
+## Already known
+
+A pilot on [FairFace](https://arxiv.org/abs/1908.04913), whose photos have group labels but no
+names, so it gives FAR only. It used the validation photos of adults in which a face was found with
+a detection score of at least 0.5. This is IResNet-18 ArcFace's FAR at val's FAR 1e-3 threshold, the
+mean of its three runs:
+
+| Group | Women, as trained | Women, cohort normalisation | Men, as trained | Men, cohort normalisation |
+|---|---|---|---|---|
+| East Asian | 7.07% | 5.96% | 4.76% | 4.33% |
+| Indian | 5.38% | 5.03% | 2.27% | 2.23% |
+| Black | 3.36% | 3.29% | 1.60% | 1.48% |
+| White | 0.65% | 0.50% | 0.55% | 0.36% |
+
+So Asian, Black and Indian people are expected to have a higher FAR than White men on BFW too, and
+Asian women the highest. The pilot says nothing about FNMR.
+
+## What it can't show
+
+- **What causes a difference.** The groups' shares of the training photos are one possible cause.
+  Differences between the groups' photos are another: the eyes are under 20 pixels apart in 7%
+  (Indian women) to 13% (Asian men) of photos, and 12% of White men's.
+- **Whether a group's FAR is above the target.** Val's photos and BFW's come from different
+  collections, which can change FAR on its own. Only groups within BFW are compared.
+- **Hard photos among the doubtful ones.** Leaving them out lowers a group's FNMR, most where there
+  are most of them. So a real FNMR difference can be missed.

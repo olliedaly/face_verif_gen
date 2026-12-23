@@ -93,3 +93,28 @@ numbers to line up. They are small: 7 of the 68,501 val and test images, and 2 o
   copy of `cfp_fp.bin` most likely stores its channels the other way round from this one. Our
   own models are scored on RGB, and compared with each other on our own runs, not with published
   numbers.
+
+## BFW
+
+Balanced Faces in the Wild ([Robinson et al., CVPR Workshops 2020](https://arxiv.org/abs/2002.06483))
+is a test set for comparing error rates between demographic groups. `bfw.py` downloads and scores it,
+and [predictions.md](../predictions.md#bfw) says what is measured and when a difference counts.
+
+- **Contents:** 25 photos of each of 800 people, 100 people in each of eight groups. The groups are
+  Asian, Black, Indian and White women and men, as its authors name them. `bfw.py` uses the photos
+  from before the authors cropped them, with the landmarks their detector (MTCNN) found.
+- **Group labels:** the authors'. Pretrained classifiers assigned each person's ethnicity and gender,
+  and the authors checked them by hand.
+- **Source of the photos:** VGGFace2, a set of photos of celebrities found by web search.
+- **Overlap with training:** 45 of the 800 people are also in CASIA-WebFace. `bfw.py` finds them
+  with InsightFace's public model and leaves them out.
+- **Getting it:** 1.4 GB, from the link in the authors'
+  [repository](https://github.com/visionjo/facerec-bias-bfw), pinned by sha256 in
+  `configs/eval/default.yaml` and kept in `data/bfw/`. The landmarks are in a pickle, which can run
+  code when loaded, so it is read with an unpickler that allows only numbers.
+- **Licence:** the repository's licence (BSD 3-clause) covers its code and doesn't mention the
+  photos. Its [IEEE DataPort page](https://ieee-dataport.org/documents/balanced-faces-wild) gives
+  CC BY 4.0. The photos show real people, so this repo publishes only error rates, and no BFW faces.
+- **Why not RFW:** Racial Faces in-the-Wild
+  ([Wang et al., ICCV 2019](https://arxiv.org/abs/1812.00194)) has more people in each group, but
+  its authors send the photos only on request from a university or company address.
