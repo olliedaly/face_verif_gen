@@ -19,7 +19,7 @@ both without the doubtful photos and with them (predictions.md, "BFW").
 
 A run can also be a folder edge.py wrote, whose int8.onnx is then scored.
 
-Writes <out_dir>/bfw.md and bfw.json.
+Writes <out_dir>/bfw.md and bfw.json, and embeddings.pt, for bfw_same_far.py and training_groups.py.
 
   uv run python -m face_verif_gen.bfw out_dir=outputs/bfw
   uv run python -m face_verif_gen.bfw "compare.runs=[<run>/edge-bn1-int16]" out_dir=outputs/bfw_int8
@@ -66,6 +66,7 @@ GROUPS = {  # BFW's folders, and the names used here
 PHOTOS, FACES = "bfw-faces-noncrop.zip", "bfw-face-detections-table.pkl"
 LANDMARKS = ("left_eye", "right_eye", "nose", "mouth_left", "mouth_right")  # in TEMPLATE's order
 SETS = ("without doubtful photos", "all photos")  # the report shows the first
+SAVED = "embeddings.pt"  # in out_dir: every photo's embeddings and what check_photos found
 SCORINGS = dict(zip(FIXES, ("As trained", "Unsure rule", "Cohort normalisation"), strict=True))
 MARKS = {"higher": "▲ ", "lower": "▼ ", None: ""}  # put before a difference that counts
 
@@ -133,28 +134,40 @@ def person_means(emb: torch.Tensor, person: np.ndarray) -> torch.Tensor:
     return F.normalize(total.index_add_(0, torch.as_tensor(person), emb), dim=1)
 
 
-def check_photos(photos: Dataset, people: np.ndarray, cfg: DictConfig) -> tuple[dict, np.ndarray]:
-    """What InsightFace's public model shows about BFW's photos: {person: cosine} for every person,
-    and which photos are doubtful (n,).
-
-    The cosine is between the person's mean embedding and the nearest CASIA person's, from up to
-    per_identity photos of each CASIA person. A photo is doubtful if the BFW person whose mean
-    embedding is nearest to it isn't its own.
+def check_photos(photos: Dataset, people: np.ndarray, cfg: DictConfig) -> dict:
+    """What InsightFace's public model shows about BFW's photos:
+    "public": each photo's embedding (n, d);
+    "doubtful": (n,), True if the BFW person whose mean embedding is nearest to the photo isn't
+      its own;
+    "nearest": {person: [cosine, split, label]}, the CASIA person whose mean embedding, from up
+      to per_identity photos, is nearest to the person's, and the cosine between the two.
     """
     ev, cpu = cfg.eval, torch.device("cpu")
     model = OnnxModel(public_model.prepare(cfg.pipeline)).eval()
     names, person = np.unique(people, return_inverse=True)
-    emb = embed(model, photos, range(len(photos)), cpu, ev.batch_size)
-    means = person_means(emb, person)
-    doubtful = (emb @ means.T).argmax(1).numpy() != person
-    nearest = torch.full((len(names),), -1.0)
+    public = embed(model, photos, range(len(photos)), cpu, ev.batch_size)
+    means = person_means(public, person)
+    doubtful = (public @ means.T).argmax(1) != torch.as_tensor(person)
+    nearest = {name: [-1.0, "", -1] for name in names.tolist()}
     for split in ("train", "val", "test"):
         casia = dataset(cfg, split)
         picked = pick_faces(casia.labels, ev.per_identity, ev.face_seed)
         emb = embed(model, casia, picked, cpu, ev.batch_size, ev.num_workers)
-        of_casia = person_means(emb, casia.labels[picked])
-        nearest = torch.maximum(nearest, (means @ of_casia.T).max(1).values)
-    return dict(zip(names.tolist(), nearest.tolist(), strict=True)), doubtful
+        cosines, labels = (means @ person_means(emb, casia.labels[picked]).T).max(1)
+        for name, x, label in zip(nearest, cosines.tolist(), labels.tolist(), strict=True):
+            nearest[name] = max(nearest[name], [x, split, label])
+    return {"public": public, "doubtful": doubtful, "nearest": nearest}
+
+
+def in_casia(checked: dict, same_person: float) -> dict[str, float]:
+    """{person: cosine} for the BFW people who are also in CASIA, from check_photos' output."""
+    return {name: x for name, (x, _, _) in checked["nearest"].items() if x >= same_person}
+
+
+def photo_sets(people: np.ndarray, checked: dict, same_person: float) -> dict[str, np.ndarray]:
+    """Which photos are in each of SETS (n,). Neither has the people who are also in CASIA."""
+    kept = ~np.isin(people, list(in_casia(checked, same_person)))
+    return {SETS[0]: kept & ~checked["doubtful"].numpy(), SETS[1]: kept}
 
 
 @dataclass
@@ -253,10 +266,10 @@ def run_rates(
     sets: dict[str, list[Group]],
     cfg: DictConfig,
     device: torch.device,
-) -> tuple[dict, dict]:
-    """One run's label, with the share of each group's photos its unsure rule flags; and its rates,
+) -> tuple[dict, dict, torch.Tensor]:
+    """One run's label, with the share of each group's photos its unsure rule flags; its rates,
     {(photo set, fix, FAR target, group): {measure: rates}}, on the group's people and then on each
-    resample of them, with the false accepts counted."""
+    resample of them, with the false accepts counted; and its embedding of every photo."""
     ev = cfg.eval
     evaluation = folder / "eval-val"
     saved = torch.load(evaluation / "embeddings_val.pt", weights_only=True)
@@ -291,7 +304,7 @@ def run_rates(
                         "FNMR": fnmr[:, t],
                         "false accepts": accepts[t],
                     }
-    return {**saved["run"], "folder": str(folder), "unsure": unsure}, rates
+    return {**saved["run"], "folder": str(folder), "unsure": unsure}, rates, everyone.cpu()
 
 
 def against(group: np.ndarray, reference: np.ndarray, measure: str) -> dict:
@@ -436,22 +449,24 @@ def run(cfg: DictConfig) -> dict:
     bfw = BFW(download(cfg))
     loader = DataLoader(bfw, batch_size=ev.batch_size, num_workers=ev.num_workers)
     photos = TensorDataset(torch.cat([faces for faces, _ in loader]), torch.zeros(len(bfw)))
-    nearest, doubtful = check_photos(photos, bfw.people, cfg)
-    in_casia = {person: x for person, x in nearest.items() if x >= b.same_person}
-    kept = ~np.isin(bfw.people, list(in_casia))
-    sets = {SETS[0]: split_groups(bfw, kept & ~doubtful), SETS[1]: split_groups(bfw, kept)}
+    checked = check_photos(photos, bfw.people, cfg)
+    shared, masks = in_casia(checked, b.same_person), photo_sets(bfw.people, checked, b.same_person)
+    sets = {name: split_groups(bfw, keep) for name, keep in masks.items()}
 
-    runs, rates = [], []
+    runs, rates, embeddings = [], [], []
     for folder in map(Path, cfg.compare.runs):
-        found, by_group = run_rates(folder, photos, sets, cfg, device)
+        found, by_group, emb = run_rates(folder, photos, sets, cfg, device)
         runs.append(found)
         rates.append(by_group)
+        embeddings.append(emb)
         print("scored", folder)
     summary = {
         "reference": GROUPS[b.reference],
         "groups": {group.name: group.counts() for group in sets[SETS[0]]},
-        "people in CASIA": in_casia,
-        "highest cosine of the others": max(x for x in nearest.values() if x < b.same_person),
+        "people in CASIA": shared,
+        "highest cosine of the others": max(
+            x for name, (x, _, _) in checked["nearest"].items() if name not in shared
+        ),
         "doubtful photos": {
             every.name: len(every.photos) - len(group.photos)
             for group, every in zip(*sets.values(), strict=True)
@@ -461,6 +476,8 @@ def run(cfg: DictConfig) -> dict:
     }
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    everything = {"people": bfw.people.tolist(), **checked, "runs": runs, "embeddings": embeddings}
+    torch.save(everything, out / SAVED)
     text = report(summary)
     (out / "bfw.md").write_text(text + "\n")
     (out / "bfw.json").write_text(json.dumps(summary, indent=1))

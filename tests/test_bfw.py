@@ -152,20 +152,35 @@ def test_check_photos_finds_people_in_casia_and_misfiled_photos(monkeypatch):
     cfg = OmegaConf.create({"eval": ev, "pipeline": {}})
     # B's last photo is one of C's. C's last photo is unlike its others, but is still nearest to C.
     people = ["g/C", "g/A", "g/A", "g/B", "g/B", "g/B", "g/C", "g/C", "g/C"]
-    photos = corners([c, a, near_a, b, b, c, c, c, [0.1, 0.1, 0.5, 0.8]])
-    nearest, doubtful = bfw.check_photos(
-        TensorDataset(photos, torch.zeros(9)), np.array(people), cfg
-    )
-    assert doubtful.tolist() == [False] * 5 + [True] + [False] * 3
+    rows = [c, a, near_a, b, b, c, c, c, [0.1, 0.1, 0.5, 0.8]]
+    photos = TensorDataset(corners(rows), torch.zeros(9))
+    checked = bfw.check_photos(photos, np.array(people), cfg)
+    assert checked["doubtful"].tolist() == [False] * 5 + [True] + [False] * 3
+    expected = F.normalize(torch.tensor(rows), dim=1)
+    torch.testing.assert_close(checked["public"], expected, atol=0.01, rtol=0)
 
     def mean(rows):
         return F.normalize(torch.tensor(rows), dim=1).mean(0)
 
     averaged = [a_in_casia[i] for i in pick_faces(np.zeros(3), 2, seed=0)]
-    expected = F.cosine_similarity(mean([a, near_a]), mean(averaged), dim=0)
-    assert nearest["g/A"] == pytest.approx(float(expected), abs=0.005)
-    assert set(nearest) == {"g/A", "g/B", "g/C"}
-    assert nearest["g/B"] > 0.85 and nearest["g/C"] < 0.6  # B's match is in test
+    expected = float(F.cosine_similarity(mean([a, near_a]), mean(averaged), dim=0))
+    nearest = checked["nearest"]
+    assert nearest["g/A"] == [pytest.approx(expected, abs=0.005), "train", 0]
+    assert nearest["g/B"][0] > 0.85 and nearest["g/B"][1:] == ["test", 1]
+    assert nearest["g/C"][0] < 0.6
+
+
+def test_photo_sets_leave_out_people_in_casia_and_then_doubtful_photos():
+    checked = {
+        "nearest": {"g/A": [0.6, "val", 1], "g/B": [0.59, "train", 2]},
+        "doubtful": torch.tensor([False, True, False, True]),
+    }
+    assert bfw.in_casia(checked, 0.6) == {"g/A": 0.6}
+    sets = bfw.photo_sets(np.array(["g/A", "g/A", "g/B", "g/B"]), checked, 0.6)
+    assert {name: keep.tolist() for name, keep in sets.items()} == {
+        CLEAR: [False, False, True, False],
+        ALL: [False, False, True, True],
+    }
 
 
 def test_split_groups_numbers_each_groups_people(tmp_path):
@@ -516,6 +531,14 @@ def test_run_end_to_end(small_bfw, monkeypatch):
         assert 0 < flagged < 1 and run["unsure"]["Asian men"] == pytest.approx(flagged)
 
     out = Path(small_bfw.out_dir)
+    written = torch.load(out / bfw.SAVED, weights_only=True)
+    assert written["people"] == read.people.tolist() and written["runs"] == summary["runs"]
+    assert written["doubtful"].nonzero().tolist() == [[np.flatnonzero(everyone & ~clear)[0]]]
+    assert written["nearest"]["asian_males/n1"][1:] == ["val", 0]
+    for seed, emb in enumerate(written["embeddings"]):
+        torch.testing.assert_close(
+            emb, embed(Flat(seed, dim=3).eval(), read, range(len(read)), device).cpu()
+        )
     text = (out / "bfw.md").read_text()
     assert "| Asian men | 5 | 19 |" in text and "| IResNet-18 ArcFace, seed 1 |" in text
     for far in (0.001, 0.0001):
