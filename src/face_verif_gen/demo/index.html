@@ -75,11 +75,15 @@
     <dd>At least one of the two faces has an embedding close to those of photos ruined on purpose,
       by blur for example, so the page gives no answer.</dd>
     <dt>Accuracy for different groups of people</dt>
-    <dd>This hasn't been measured for this model. The
-      <a href="https://arxiv.org/abs/1812.00194">RFW study</a> estimated that 84.5% of these training
-      photos (CASIA-WebFace) show Caucasian people. An ArcFace model the study trained on them
-      scored 92.2% on pairs of Caucasian faces and 84.0% to 88.0% on African, Asian and Indian
-      faces.</dd>
+    <dd>The model accepts pairs of different people more often in some groups than in others. It was
+      tested on photos from the <a href="https://arxiv.org/abs/2002.06483">BFW dataset</a>, in pairs of
+      two people from the same group. At the threshold set for 1 in 1,000, the int8 model answered
+      "same" for 1 in 7 pairs of different Asian women and 1 in 7 pairs of different Indian women. For
+      Asian men it was 1 in 18, Black men 1 in 20, Indian men 1 in 26, Black women 1 in 48, White men 1
+      in 177 and White women 1 in 189. An
+      <a href="https://arxiv.org/abs/1812.00194">estimated 84.5%</a> of the training photos
+      (CASIA-WebFace) show Caucasian people. The project has the
+      <a href="https://github.com/olliedaly/face_verif_gen/blob/main/docs/groups.md">full results</a>.</dd>
     <dt>int8 and fp32</dt>
     <dd>The fp32 model is the one that was trained, with its weights as 32-bit floating-point
       numbers. The int8 model is the same network with its weights rounded to 8-bit integers, which

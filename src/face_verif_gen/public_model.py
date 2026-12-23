@@ -10,6 +10,8 @@ Writes what evaluate.py writes: embeddings_val.pt and results_val.json.
   uv run python -m face_verif_gen.public_model out_dir=outputs/public_model/eval-val
 """
 
+from pathlib import Path
+
 import hydra
 import onnx
 from omegaconf import DictConfig
@@ -37,13 +39,19 @@ def rename(model: onnx.ModelProto) -> onnx.ModelProto:
     return model
 
 
-@hydra.main(version_base="1.3", config_path="../../configs", config_name="config")
-def main(cfg: DictConfig) -> None:
-    released = from_pack(cfg.pipeline, MEMBER, SHA256)
+def prepare(pc: DictConfig) -> Path:
+    """The model's file as OnnxModel reads it, made from the released one, which is downloaded the
+    first time."""
+    released = from_pack(pc, MEMBER, SHA256)
     renamed = released.with_stem(released.stem + "_renamed")
     onnx.save(rename(onnx.load(str(released))), str(renamed))
     set_run_info(renamed, RUN)
-    cfg.eval.weights = str(renamed)
+    return renamed
+
+
+@hydra.main(version_base="1.3", config_path="../../configs", config_name="config")
+def main(cfg: DictConfig) -> None:
+    cfg.eval.weights = str(prepare(cfg.pipeline))
     evaluate.run(cfg)
 
 

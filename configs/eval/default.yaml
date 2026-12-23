@@ -27,6 +27,19 @@ benchmarks:   # LFW and four harder sets, as InsightFace .bin files
   revision: 9921cccf7bc4b317c3021c0eb9d1330d3d732fc0
   root: data/benchmarks
   names: [lfw, cfp_fp, cplfw, calfw, agedb_30]
+bfw:   # bfw.py: error rates by demographic group
+  url: https://www.dropbox.com/scl/fi/5gindh41lrw8j7bgyv9mq/BFW-Release.zip?rlkey=k7kf4knhm18qi3be661m8qmo4&dl=1   # its authors' link
+  sha256: 5053c12a0d65424ae619ba7376746e6977c2fb23b2682741ecdff82ef52a6957
+  archive: data/bfw/BFW-Release.zip
+  far_targets: [0.001, 0.0001]   # at 1e-5 a group would have only about 30 false accepts
+  reference: white_males   # the group the others are compared with
+  same_person: 0.6   # a BFW and a CASIA person whose mean embeddings have this cosine are one
+  same_fars: [0.1, 0.01, 0.001, 0.0001]   # bfw_same_far.py: each group's own thresholds are set for these
+  public_results: outputs/public_model/eval-val/results_val.json   # InsightFace's model's thresholds
+training_groups:   # training_groups.py: the training photos' demographic groups, estimated
+  l2: 0.03   # its classifier's penalty; 97% of BFW's people are put in the right group with 0.01 to 0.1
+  folds: 10   # BFW's people are held out in turn, to check the classifier
+  n_resamples: 200   # of BFW's people, for the 95% intervals
 robustness:   # X6 and X7: one photo of each pair degraded, at each severity in turn
   blur: [1, 2, 3, 4, 6]   # Gaussian sigma, in pixels; 6 is the unsure rule's blur
   downscale: [56, 32, 24, 16, 8]   # side shrunk to, in pixels, then enlarged back to 112
